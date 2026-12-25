@@ -141,3 +141,10 @@ as $$
   where o.kode = upper(trim(p_kode))
     and o.hp = norm_hp(p_hp)
 $$;
+
+-- Hak akses Data API untuk role anon & authenticated (RLS tetap membatasi baris)
+grant usage on schema public to anon, authenticated;
+grant insert on table public.orders to anon, authenticated;
+grant select, update on table public.orders to authenticated;
+grant execute on function public.lacak(text, text) to anon, authenticated;
+grant execute on function public.norm_hp(text) to anon, authenticated;

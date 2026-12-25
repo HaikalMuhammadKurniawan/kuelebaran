@@ -1,12 +1,20 @@
 import { AnimatePresence, motion, useReducedMotion, useTransform, type MotionValue } from "framer-motion";
-import { KUE_META } from "../config";
+import { CFG, KUE_META } from "../config";
 
 // Real jars never sit perfectly aligned in a box.
 const TILT = [-7, 5, -3, 8, -5, 3];
 
-function slotsFrom(isi: Record<string, number>): string[] {
+export function slotsFrom(isi: Record<string, number>): string[] {
   const slots: string[] = [];
-  Object.entries(isi).forEach(([kue, n]) => {
+  const seen = new Set<string>();
+  const ordered = [
+    ...CFG.kue,
+    ...Object.keys(isi || {}).filter((k) => !CFG.kue.includes(k))
+  ];
+  ordered.forEach((kue) => {
+    if (seen.has(kue)) return;
+    seen.add(kue);
+    const n = Number(isi?.[kue] ?? 0);
     for (let i = 0; i < n && slots.length < 6; i++) slots.push(kue);
   });
   return slots;
