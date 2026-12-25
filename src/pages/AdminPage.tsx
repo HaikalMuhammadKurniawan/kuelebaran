@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
-import { Download, LogOut, MessageCircle, RefreshCw, Search } from "lucide-react";
+import { Download, Image as ImageIcon, LogOut, MessageCircle, RefreshCw, Search } from "lucide-react";
 import { CFG, type OrderRecord, type OrderStatus } from "../config";
 import { supabase, isConfigured } from "../lib/supabase";
 import { formatTanggal, isiTeks, rp, waHp } from "../lib/helpers";
-import { downloadReceiptPng } from "../lib/receipt";
+import { downloadBoxPng, downloadReceiptPng } from "../lib/receipt";
 import { useToast } from "../components/Toast";
 
 type Filter = "Semua" | OrderStatus;
@@ -138,6 +138,13 @@ function OrderRow({ order, onUpdated }: { order: OrderRecord; onUpdated: (kode: 
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-pandan underline"
           >
             <Download className="h-4 w-4" /> Struk
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadBoxPng(order)}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-pandan underline"
+          >
+            <ImageIcon className="h-4 w-4" /> Gambar toples
           </button>
         </div>
       </div>
