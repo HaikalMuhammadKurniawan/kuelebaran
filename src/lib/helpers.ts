@@ -1,4 +1,14 @@
-import type { OrderRecord } from "../config";
+import { CFG, type OrderRecord, type PaketType } from "../config";
+
+export function hitungHarga(paket: PaketType, qty: number) {
+  const satuan = paket === "biasa" ? CFG.harga : CFG.hargaRequest;
+  const subtotal = satuan * qty;
+  const dapatDiskon = qty >= CFG.diskonMinQty;
+  const diskon = dapatDiskon ? CFG.diskonPerDus * qty : 0;
+  const total = subtotal - diskon;
+  const persen = dapatDiskon ? Math.round((CFG.diskonPerDus / satuan) * 1000) / 10 : 0;
+  return { satuan, subtotal, dapatDiskon, diskon, total, persen };
+}
 
 export function rp(n: number | null | undefined): string {
   if (n == null) return "Menunggu konfirmasi";

@@ -81,7 +81,10 @@ begin
   new.dibuat := now();
   new.status := 'Belum bayar';
   new.resi := null;
-  new.total := case when new.paket = 'biasa' then 150000 * new.qty else null end;
+  new.total := (
+    case when new.paket = 'biasa' then 140000 else 155000 end
+    - case when new.qty > 10 then 5000 else 0 end
+  ) * new.qty;
   return new;
 end
 $$;

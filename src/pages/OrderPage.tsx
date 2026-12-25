@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useInView, useScroll } from "framer-motion";
 import { Copy, Eye, MessageCircle, Minus, Plus, X } from "lucide-react";
 import { CFG, KUE_META, type OrderRecord, type PaketType } from "../config";
 import { supabase, isConfigured } from "../lib/supabase";
-import { copyText, normHp, ringkas, rp, waHp } from "../lib/helpers";
+import { copyText, hitungHarga, normHp, ringkas, rp, waHp } from "../lib/helpers";
 import { Dus, HeroDus, slotsFrom } from "../components/Dus";
 import { PreviewModal } from "../components/PreviewModal";
 import { useToast } from "../components/Toast";
@@ -59,6 +59,7 @@ export function OrderPage() {
   const isi = isRequest ? pilihan : CFG.biasa;
   const terisi = useMemo(() => reqSlots.filter(Boolean).length, [reqSlots]);
   const jumlahToples = isRequest ? terisi : 6;
+  const hargaInfo = useMemo(() => hitungHarga(paket, qty), [paket, qty]);
 
   const ubah = (kue: string, d: number) => {
     setReqSlots((prev) => {
@@ -113,7 +114,7 @@ export function OrderPage() {
       paket,
       isi: isRequest ? Object.fromEntries(Object.entries(pilihan).filter(([, v]) => v > 0)) : { ...CFG.biasa },
       qty,
-      total: isRequest ? null : CFG.harga * qty,
+      total: hargaInfo.total,
       nama: cleanNama,
       hp: cleanHp,
       alamat: cleanAlamat,
@@ -188,7 +189,7 @@ export function OrderPage() {
               </a>
             </div>
             <p className="mt-6 text-xs text-bone/70">
-              Tutup PO {CFG.tutupPo.toLowerCase()} · Paket Request minimal PO {CFG.minHariRequest} hari
+              Tutup PO {CFG.tutupPo.toLowerCase()} · Paket Biasa {rp(CFG.harga)} · Request {rp(CFG.hargaRequest)} (min. PO {CFG.minHariRequest} hari) · Beli &gt;10 dus diskon {rp(CFG.diskonPerDus)}/dus
             </p>
           </motion.div>
 
@@ -316,8 +317,10 @@ export function OrderPage() {
               <dd className="mt-1 text-ink-soft">PO ditutup {CFG.tutupPo.toLowerCase()}.</dd>
             </div>
             <div>
-              <dt className="font-semibold text-ink">Paket Request</dt>
-              <dd className="mt-1 text-ink-soft">Minimal PO {CFG.minHariRequest} hari. Harga dikonfirmasi owner lewat WhatsApp.</dd>
+              <dt className="font-semibold text-ink">Paket Request &amp; Diskon</dt>
+              <dd className="mt-1 text-ink-soft">
+                Request {rp(CFG.hargaRequest)}/dus (minimal PO {CFG.minHariRequest} hari). Pembelian di atas 10 dus otomatis diskon {rp(CFG.diskonPerDus)}/dus.
+              </dd>
             </div>
             <div>
               <dt className="font-semibold text-merah">Ketentuan pengiriman</dt>
@@ -374,7 +377,7 @@ export function OrderPage() {
                 {(
                   [
                     { id: "biasa", title: "Biasa", sub: `${rp(CFG.harga)} / dus` },
-                    { id: "request", title: "Request", sub: `Min. PO ${CFG.minHariRequest} hari` }
+                    { id: "request", title: "Request", sub: `${rp(CFG.hargaRequest)} / dus · min. PO ${CFG.minHariRequest} hari` }
                   ] as const
                 ).map((t) => {
                   const active = paket === t.id;
@@ -556,12 +559,33 @@ export function OrderPage() {
 
             {/* Total + submit */}
             <div className="mt-10 border-t-2 border-ink pt-5">
+              {hargaInfo.dapatDiskon ? (
+                <div className="mb-2 space-y-1 text-sm">
+                  <div className="flex justify-between text-ink-soft">
+                    <span>
+                      Subtotal ({qty} × {rp(hargaInfo.satuan)})
+                    </span>
+                    <span className="line-through tabular-nums">{rp(hargaInfo.subtotal)}</span>
+                  </div>
+                  <div className="flex justify-between font-semibold text-pandan">
+                    <span>
+                      Diskon &gt;10 dus ({rp(CFG.diskonPerDus)}/dus · ~{hargaInfo.persen}%)
+                    </span>
+                    <span className="tabular-nums">-{rp(hargaInfo.diskon)}</span>
+                  </div>
+                </div>
+              ) : (
+                <p className="mb-2 text-xs text-ink-soft">
+                  Beli di atas 10 dus otomatis hemat {rp(CFG.diskonPerDus)} per dus.
+                </p>
+              )}
+
               <div className="flex items-baseline justify-between gap-4">
                 <span className="text-ink-soft">
                   {isRequest ? "Paket Request" : "Paket Biasa"} × <span className="tabular-nums">{qty}</span>
                 </span>
                 <span className="font-serif text-3xl font-semibold tabular-nums">
-                  {isRequest ? "Menunggu harga" : rp(CFG.harga * qty)}
+                  {rp(hargaInfo.total)}
                 </span>
               </div>
 
@@ -585,7 +609,7 @@ export function OrderPage() {
               </button>
               <p className="mt-3 text-center text-xs text-ink-soft">
                 {isRequest
-                  ? `Paket Request minimal PO ${CFG.minHariRequest} hari. Tanyakan harga lewat WhatsApp sebelum transfer.`
+                  ? `Paket Request minimal PO ${CFG.minHariRequest} hari. Setelah terkirim, kamu dapat nomor rekening dan tombol konfirmasi WhatsApp.`
                   : "Setelah terkirim, kamu dapat nomor rekening dan tombol konfirmasi WhatsApp."}
               </p>
               <p className="mt-2 text-center text-xs text-merah">
@@ -607,10 +631,10 @@ export function OrderPage() {
                 <div className="flex items-center justify-between gap-4">
                   <div className="min-w-0">
                     <div className="text-xs text-ink-soft tabular-nums">
-                      {jumlahToples}/6 toples · {qty} dus
+                      {jumlahToples}/6 toples · {qty} dus{hargaInfo.dapatDiskon ? ` · diskon -${rp(hargaInfo.diskon)}` : ""}
                     </div>
                     <div className="font-serif text-lg font-semibold tabular-nums">
-                      {isRequest ? "Menunggu harga" : rp(CFG.harga * qty)}
+                      {rp(hargaInfo.total)}
                     </div>
                   </div>
                   <button type="submit" disabled={submitting} className="btn-primary">
@@ -638,8 +662,7 @@ function Selesai({
   const [showPreview, setShowPreview] = useState(false);
   const isRequest = order.paket === "request";
   const pesanWa =
-    (isRequest ? "Halo, mohon konfirmasi harga order saya" : "Halo, saya mau bayar order ini. Bukti transfer saya lampirkan") +
-    "\n\n" +
+    "Halo, saya mau bayar order ini. Bukti transfer saya lampirkan\n\n" +
     ringkas(order).join("\n");
 
   return (
@@ -649,7 +672,7 @@ function Selesai({
           <h1 className="text-5xl leading-[1.02] font-semibold sm:text-6xl">Pesanan tercatat.</h1>
           <p className="mt-4 max-w-[40ch] text-lg text-bone/80">
             {isRequest
-              ? `Paket Request minimal PO ${CFG.minHariRequest} hari. Kirim pesan WhatsApp untuk menanyakan harga, lalu transfer setelah harga dikonfirmasi.`
+              ? `Paket Request minimal PO ${CFG.minHariRequest} hari. Transfer sesuai total, lalu kirim bukti lewat WhatsApp.`
               : "Transfer sesuai total, lalu kirim bukti lewat WhatsApp. Kode ini dipakai untuk melacak."}
           </p>
 
@@ -667,21 +690,19 @@ function Selesai({
             </div>
           </div>
 
-          {!isRequest && (
-            <div className="mt-8 border-t border-bone/15 pt-6">
-              <div className="text-sm text-bone/65">Transfer {rp(order.total)} ke</div>
-              <div className="mt-1 flex flex-wrap items-center gap-4">
-                <span className="text-xl font-semibold">{CFG.rekening}</span>
-                <button
-                  type="button"
-                  onClick={() => onCopy(CFG.rekeningNomor, "Nomor rekening")}
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-bone underline"
-                >
-                  <Copy className="h-4 w-4" /> Salin nomor
-                </button>
-              </div>
+          <div className="mt-8 border-t border-bone/15 pt-6">
+            <div className="text-sm text-bone/65">Transfer {rp(order.total)} ke</div>
+            <div className="mt-1 flex flex-wrap items-center gap-4">
+              <span className="text-xl font-semibold">{CFG.rekening}</span>
+              <button
+                type="button"
+                onClick={() => onCopy(CFG.rekeningNomor, "Nomor rekening")}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-bone underline"
+              >
+                <Copy className="h-4 w-4" /> Salin nomor
+              </button>
             </div>
-          )}
+          </div>
 
           <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <a
@@ -691,7 +712,7 @@ function Selesai({
               className="btn-primary no-underline"
             >
               <MessageCircle className="h-4 w-4" />
-              {isRequest ? "Tanya harga di WhatsApp" : "Konfirmasi di WhatsApp"}
+              Konfirmasi di WhatsApp
             </a>
             <button type="button" onClick={() => setShowPreview(true)} className="btn-quiet border-bone/30 text-bone hover:bg-pandan-deep">
               <Eye className="h-4 w-4" /> Preview struk
