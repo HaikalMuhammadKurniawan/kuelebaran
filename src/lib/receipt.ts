@@ -1,10 +1,10 @@
 import { CFG, KUE_META, type OrderRecord } from "../config";
-import { formatTanggal, isiTeks } from "./helpers";
+import { formatTanggal, getOrderItems, isiTeks } from "./helpers";
 import { slotsFrom } from "../components/Dus";
 
 export type ReceiptOrder = Pick<
   OrderRecord,
-  "kode" | "nama" | "hp" | "alamat" | "paket" | "isi" | "qty" | "total" | "catatan"
+  "kode" | "nama" | "hp" | "alamat" | "paket" | "isi" | "qty" | "items" | "total" | "catatan"
 > & {
   status?: OrderRecord["status"];
   resi?: OrderRecord["resi"];
@@ -132,7 +132,7 @@ function drawDashedLine(ctx: CanvasRenderingContext2D, x1: number, x2: number, y
   ctx.restore();
 }
 
-/** Shopee-style thermal shipping/order label (no total price, no bank account; sender name + phone only). */
+/** Shopee-style thermal shipping/order label (multi-dus aware, no total price, no bank account). */
 export function buildReceiptCanvas(order: ReceiptOrder): HTMLCanvasElement | null {
   const width = 860;
   const outerPad = 24;
@@ -141,7 +141,21 @@ export function buildReceiptCanvas(order: ReceiptOrder): HTMLCanvasElement | nul
   const boxW = width - outerPad * 2;
   const contentX = boxX + innerPad;
   const contentW = boxW - innerPad * 2;
-  const isRequest = order.paket === "request";
+  const items = getOrderItems(order);
+  const totalDus = items.reduce((sum, it) => sum + it.qty, 0);
+  const hasBiasa = items.some((it) => it.paket === "biasa");
+  const hasRequest = items.some((it) => it.paket === "request");
+  const stripLabel =
+    items.length > 1
+      ? hasBiasa && hasRequest
+        ? `DUS CAMPUR (${items.length} JENIS)`
+        : hasRequest
+          ? `DUS REQUEST (${items.length} JENIS)`
+          : "DUS BIASA"
+      : items[0].paket === "request"
+        ? "DUS REQUEST"
+        : "DUS BIASA";
+
   const statusText = (order.status ?? "Belum bayar").toUpperCase();
   const resiText = order.resi?.trim() || "";
   const barcodeValue = resiText || order.kode;
@@ -160,7 +174,10 @@ export function buildReceiptCanvas(order: ReceiptOrder): HTMLCanvasElement | nul
 
   const isiColW = contentW - 44 - 210 - 64;
   mctx.font = '400 18px Figtree, "Segoe UI", sans-serif';
-  const isiLines = wrapLines(mctx, isiTeks(order.isi), isiColW);
+  const measuredItems = items.map((it) => {
+    const lines = wrapLines(mctx, isiTeks(it.isi), isiColW);
+    return { item: it, lines, rowH: Math.max(40, lines.length * 25 + 18) };
+  });
   const noteLines = wrapLines(mctx, `Catatan: ${order.catatan || "-"}`, contentW);
 
   const headerH = 66;
@@ -170,9 +187,9 @@ export function buildReceiptCanvas(order: ReceiptOrder): HTMLCanvasElement | nul
   const addrSectionH = 26 + Math.max(leftLines, rightLines) * 28 + 20;
   const stripSectionH = 110;
   const tableHeaderH = 38;
-  const tableRowH = Math.max(40, isiLines.length * 25 + 18);
+  const allRowsH = measuredItems.reduce((sum, r) => sum + r.rowH, 0);
   const noteH = noteLines.length * 24 + 28;
-  const boxH = headerH + barcodeSectionH + addrSectionH + stripSectionH + tableHeaderH + tableRowH + noteH + 20;
+  const boxH = headerH + barcodeSectionH + addrSectionH + stripSectionH + tableHeaderH + allRowsH + noteH + 20;
   const height = boxH + outerPad * 2;
 
   const canvas = document.createElement("canvas");
@@ -229,7 +246,7 @@ export function buildReceiptCanvas(order: ReceiptOrder): HTMLCanvasElement | nul
   y += barcodeSectionH;
   drawDashedLine(ctx, boxX + 2, boxX + boxW - 2, y);
 
-  // 3. Two-column Penerima & Pengirim (Pengirim: Haikal Muhammad Kurniawan + phone only)
+  // 3. Two-column Penerima & Pengirim
   const col1X = contentX;
   const col2X = contentX + colW + colGap;
   ctx.textAlign = "left";
@@ -266,7 +283,7 @@ export function buildReceiptCanvas(order: ReceiptOrder): HTMLCanvasElement | nul
 
   y += addrSectionH;
 
-  // 4. Two bordered boxes (Dus Biasa / Dus Request & Status) + qty/order meta (no price)
+  // 4. Two bordered boxes + qty/order meta (no price)
   const stripY = y + 6;
   const stripH = 42;
   const halfW = (contentW - 12) / 2;
@@ -278,15 +295,15 @@ export function buildReceiptCanvas(order: ReceiptOrder): HTMLCanvasElement | nul
   ctx.fillStyle = "#111111";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = '700 19px Figtree, "Segoe UI", sans-serif';
-  ctx.fillText(isRequest ? "DUS REQUEST" : "DUS BIASA", contentX + halfW / 2, stripY + stripH / 2);
+  ctx.font = '700 18px Figtree, "Segoe UI", sans-serif';
+  ctx.fillText(stripLabel, contentX + halfW / 2, stripY + stripH / 2);
   ctx.fillText(`STATUS: ${statusText}`, contentX + halfW + 12 + halfW / 2, stripY + stripH / 2);
 
   const metaY = stripY + stripH + 28;
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   ctx.font = '600 19px Figtree, "Segoe UI", sans-serif';
-  ctx.fillText(`Jumlah: ${order.qty} dus`, contentX, metaY);
+  ctx.fillText(`Jumlah: ${totalDus} dus`, contentX, metaY);
 
   ctx.textAlign = "right";
   ctx.font = '600 18px Figtree, "Segoe UI", sans-serif';
@@ -327,26 +344,39 @@ export function buildReceiptCanvas(order: ReceiptOrder): HTMLCanvasElement | nul
   ctx.lineTo(boxX + boxW - innerPad, y);
   ctx.stroke();
 
-  ctx.textBaseline = "alphabetic";
-  ctx.textAlign = "left";
-  ctx.font = '500 18px Figtree, "Segoe UI", sans-serif';
-  const rowTextY = y + 26;
-  ctx.fillText("1", cNum, rowTextY);
-  ctx.font = '600 18px Figtree, "Segoe UI", sans-serif';
-  ctx.fillText(isRequest ? "Kue Lebaran (Request)" : "Kue Lebaran (Biasa)", cProd, rowTextY);
+  measuredItems.forEach(({ item, lines, rowH }, idx) => {
+    if (idx > 0) {
+      ctx.strokeStyle = "#cccccc";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(contentX, y);
+      ctx.lineTo(boxX + boxW - innerPad, y);
+      ctx.stroke();
+    }
 
-  ctx.font = '400 18px Figtree, "Segoe UI", sans-serif';
-  isiLines.forEach((line, i) => {
-    ctx.fillText(line, cIsi, rowTextY + i * 25);
+    ctx.fillStyle = "#111111";
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    const rowTextY = y + 26;
+    ctx.font = '500 18px Figtree, "Segoe UI", sans-serif';
+    ctx.fillText(String(idx + 1), cNum, rowTextY);
+    ctx.font = '600 18px Figtree, "Segoe UI", sans-serif';
+    ctx.fillText(item.paket === "request" ? "Kue Lebaran (Request)" : "Kue Lebaran (Biasa)", cProd, rowTextY);
+
+    ctx.font = '400 18px Figtree, "Segoe UI", sans-serif';
+    lines.forEach((line, li) => {
+      ctx.fillText(line, cIsi, rowTextY + li * 25);
+    });
+
+    ctx.textAlign = "right";
+    ctx.font = '700 19px Figtree, "Segoe UI", sans-serif';
+    ctx.fillText(String(item.qty), cQty, rowTextY);
+
+    y += rowH;
   });
 
-  ctx.textAlign = "right";
-  ctx.font = '700 19px Figtree, "Segoe UI", sans-serif';
-  ctx.fillText(String(order.qty), cQty, rowTextY);
-
-  y += tableRowH;
-
   // 6. Catatan
+  ctx.fillStyle = "#111111";
   ctx.textAlign = "left";
   ctx.font = '500 17px Figtree, "Segoe UI", sans-serif';
   noteLines.forEach((line, i) => {
@@ -403,7 +433,6 @@ function drawJarPhoto(
 
   ctx.rotate((tiltDeg * Math.PI) / 180);
 
-  // Drop shadow
   ctx.save();
   ctx.shadowColor = "rgba(4, 16, 10, 0.65)";
   ctx.shadowBlur = 14;
@@ -414,7 +443,6 @@ function drawJarPhoto(
   ctx.fill();
   ctx.restore();
 
-  // Clip photo to circle (zoomed 1.27x so jar fills circle cleanly)
   ctx.save();
   ctx.beginPath();
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
@@ -429,14 +457,12 @@ function drawJarPhoto(
   }
   ctx.restore();
 
-  // Subtle rim
   ctx.beginPath();
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
   ctx.strokeStyle = "rgba(242, 238, 228, 0.45)";
   ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  // Label pill at bottom of jar
   const fontSize = Math.round(radius * 0.18);
   ctx.font = `700 ${fontSize}px Figtree, "Segoe UI", sans-serif`;
   const textW = ctx.measureText(flavor).width;
@@ -456,19 +482,22 @@ function drawJarPhoto(
   ctx.restore();
 }
 
-/** Renders visual 6-jar dus layout PNG with real product photos ("Dus Biasa" / "Dus Request"). */
+/** Renders visual 6-jar dus layout PNG for ALL dus variations in an order (using real product photos). */
 export async function renderBoxDataUrl(order: ReceiptOrder): Promise<string> {
+  const items = getOrderItems(order);
+  const totalDus = items.reduce((sum, it) => sum + it.qty, 0);
   const width = 860;
   const padX = 48;
   const dusW = width - padX * 2;
-  const dusH = 440;
-  const headerH = 112;
-  const footerH = 68;
-  const height = headerH + dusH + footerH + 36;
-  const isRequest = order.paket === "request";
-  const slots = slotsFrom(order.isi);
+  const dusH = 420;
+  const topHeaderH = 96;
+  const blockTitleH = 44;
+  const blockFooterH = 54;
+  const blockTotalH = blockTitleH + dusH + blockFooterH + 20;
+  const height = topHeaderH + items.length * blockTotalH + 24;
 
-  const uniqueFlavors = Array.from(new Set(slots.filter(Boolean)));
+  const allSlots = items.map((it) => slotsFrom(it.isi));
+  const uniqueFlavors = Array.from(new Set(allSlots.flat().filter(Boolean)));
   const loaded = await Promise.all(
     uniqueFlavors.map(async (f) => [f, KUE_META[f]?.img ? await loadImage(KUE_META[f].img) : null] as const)
   );
@@ -483,67 +512,92 @@ export async function renderBoxDataUrl(order: ReceiptOrder): Promise<string> {
   ctx.fillStyle = "#f2eee4";
   ctx.fillRect(0, 0, width, height);
 
+  // Top header with customer name + order code
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#13261e";
-  ctx.font = "700 38px Fraunces, Georgia, serif";
-  ctx.fillText(isRequest ? "Dus Request" : "Dus Biasa", padX, 58);
+  ctx.font = "700 32px Fraunces, Georgia, serif";
+  ctx.fillText(order.nama, padX, 50);
 
   ctx.fillStyle = "#4b5f55";
-  ctx.font = '600 19px Figtree, "Segoe UI", sans-serif';
-  ctx.fillText(`${order.nama} · ${order.qty} dus`, padX, 90);
+  ctx.font = '600 18px Figtree, "Segoe UI", sans-serif';
+  ctx.fillText(`Total ${totalDus} dus · ${items.length} jenis susunan`, padX, 78);
 
   ctx.textAlign = "right";
   ctx.fillStyle = "#173f30";
   ctx.font = "700 28px Fraunces, Georgia, serif";
-  ctx.fillText(order.kode, width - padX, 62);
+  ctx.fillText(order.kode, width - padX, 58);
 
-  const boxY = headerH;
-  ctx.save();
-  ctx.shadowColor = "rgba(8, 24, 17, 0.35)";
-  ctx.shadowBlur = 24;
-  ctx.shadowOffsetY = 10;
-  roundRectPath(ctx, padX, boxY, dusW, dusH, 20);
-  ctx.fillStyle = "#0f2a20";
-  ctx.fill();
-  ctx.restore();
+  let y = topHeaderH;
+  items.forEach((item, idx) => {
+    const slots = allSlots[idx];
+    const title =
+      item.paket === "request"
+        ? items.length > 1
+          ? `Dus Request #${idx + 1}`
+          : "Dus Request"
+        : "Dus Biasa";
 
-  const trayPad = 18;
-  roundRectPath(ctx, padX + trayPad, boxY + trayPad, dusW - trayPad * 2, dusH - trayPad * 2, 13);
-  ctx.fillStyle = "#133528";
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = "#13261e";
+    ctx.font = "700 28px Fraunces, Georgia, serif";
+    ctx.fillText(title, padX, y + 30);
 
-  const innerX = padX + trayPad + 20;
-  const innerY = boxY + trayPad + 18;
-  const innerW = dusW - (trayPad + 20) * 2;
-  const innerH = dusH - (trayPad + 18) * 2;
-  const cellW = innerW / 3;
-  const cellH = innerH / 2;
-  const jarR = Math.min(cellW, cellH) * 0.43;
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#173f30";
+    ctx.font = '700 20px Figtree, "Segoe UI", sans-serif';
+    ctx.fillText(`× ${item.qty} dus`, width - padX, y + 28);
 
-  for (let i = 0; i < 6; i++) {
-    const col = i % 3;
-    const row = Math.floor(i / 3);
-    const flavor = slots[i];
-    drawJarPhoto(
-      ctx,
-      innerX + cellW * (col + 0.5),
-      innerY + cellH * (row + 0.5),
-      jarR,
-      flavor,
-      flavor ? imgMap[flavor] ?? null : null,
-      TILT_DEG[i]
-    );
-  }
+    const boxY = y + blockTitleH;
+    ctx.save();
+    ctx.shadowColor = "rgba(8, 24, 17, 0.35)";
+    ctx.shadowBlur = 22;
+    ctx.shadowOffsetY = 9;
+    roundRectPath(ctx, padX, boxY, dusW, dusH, 20);
+    ctx.fillStyle = "#0f2a20";
+    ctx.fill();
+    ctx.restore();
 
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "#4b5f55";
-  ctx.font = '600 18px Figtree, "Segoe UI", sans-serif';
-  ctx.fillText(isiTeks(order.isi), width / 2, boxY + dusH + footerH / 2 + 12);
+    const trayPad = 18;
+    roundRectPath(ctx, padX + trayPad, boxY + trayPad, dusW - trayPad * 2, dusH - trayPad * 2, 13);
+    ctx.fillStyle = "#133528";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const innerX = padX + trayPad + 20;
+    const innerY = boxY + trayPad + 16;
+    const innerW = dusW - (trayPad + 20) * 2;
+    const innerH = dusH - (trayPad + 16) * 2;
+    const cellW = innerW / 3;
+    const cellH = innerH / 2;
+    const jarR = Math.min(cellW, cellH) * 0.43;
+
+    for (let i = 0; i < 6; i++) {
+      const col = i % 3;
+      const row = Math.floor(i / 3);
+      const flavor = slots[i];
+      drawJarPhoto(
+        ctx,
+        innerX + cellW * (col + 0.5),
+        innerY + cellH * (row + 0.5),
+        jarR,
+        flavor,
+        flavor ? imgMap[flavor] ?? null : null,
+        TILT_DEG[i]
+      );
+    }
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#4b5f55";
+    ctx.font = '600 17px Figtree, "Segoe UI", sans-serif';
+    ctx.fillText(isiTeks(item.isi), width / 2, boxY + dusH + blockFooterH / 2 + 4);
+
+    y += blockTotalH;
+  });
 
   return canvas.toDataURL("image/png");
 }

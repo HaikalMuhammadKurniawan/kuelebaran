@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion, useInView, useScroll } from "framer-motion";
-import { Copy, Eye, MessageCircle, Minus, Plus, X } from "lucide-react";
-import { CFG, KUE_META, type OrderRecord, type PaketType } from "../config";
+import { Copy, Eye, MessageCircle, Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
+import { CFG, KUE_META, type DusItem, type OrderRecord, type PaketType } from "../config";
 import { supabase, isConfigured } from "../lib/supabase";
-import { copyText, hitungHarga, normHp, ringkas, rp, waHp } from "../lib/helpers";
+import { copyText, getOrderItems, hitungHargaItems, isiTeks, normHp, ringkas, rp, waHp } from "../lib/helpers";
 import { Dus, HeroDus, slotsFrom } from "../components/Dus";
 import { PreviewModal } from "../components/PreviewModal";
 import { useToast } from "../components/Toast";
@@ -29,6 +29,7 @@ export function OrderPage() {
 
   const [paket, setPaket] = useState<PaketType>("biasa");
   const [reqSlots, setReqSlots] = useState<(string | null)[]>(EMPTY_SLOTS);
+  const [cart, setCart] = useState<DusItem[]>([]);
   const [zoomKue, setZoomKue] = useState<string | null>(null);
   const [qty, setQty] = useState(1);
   const [nama, setNama] = useState("");
@@ -59,7 +60,56 @@ export function OrderPage() {
   const isi = isRequest ? pilihan : CFG.biasa;
   const terisi = useMemo(() => reqSlots.filter(Boolean).length, [reqSlots]);
   const jumlahToples = isRequest ? terisi : 6;
-  const hargaInfo = useMemo(() => hitungHarga(paket, qty), [paket, qty]);
+  const activeItems = useMemo<DusItem[]>(
+    () => (cart.length > 0 ? cart : [{ paket, isi: isRequest ? pilihan : { ...CFG.biasa }, qty }]),
+    [cart, paket, isRequest, pilihan, qty]
+  );
+  const hargaInfo = useMemo(() => hitungHargaItems(activeItems), [activeItems]);
+
+  const itemKey = (it: Pick<DusItem, "paket" | "isi">) =>
+    `${it.paket}:${Object.entries(it.isi)
+      .filter(([, v]) => v > 0)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k}=${v}`)
+      .join(",")}`;
+
+  const tambahKeKeranjang = () => {
+    setErrorMsg("");
+    if (isRequest && terisi !== 6) {
+      setErrorMsg(`Dus request masih ${terisi} dari 6 toples. Tambah ${6 - terisi} lagi sebelum ditambahkan.`);
+      return;
+    }
+    const cleanIsi = isRequest
+      ? Object.fromEntries(Object.entries(pilihan).filter(([, v]) => v > 0))
+      : { ...CFG.biasa };
+    const newItem: DusItem = { paket, isi: cleanIsi, qty };
+    const key = itemKey(newItem);
+
+    setCart((prev) => {
+      const idx = prev.findIndex((x) => itemKey(x) === key);
+      if (idx !== -1) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], qty: Math.min(500, next[idx].qty + qty) };
+        return next;
+      }
+      return [...prev, newItem];
+    });
+    showToast(`+${qty} dus ${isRequest ? "Request" : "Biasa"} masuk pesanan`);
+    setQty(1);
+    if (isRequest) setReqSlots(EMPTY_SLOTS);
+  };
+
+  const ubahQtyKeranjang = (idx: number, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((it, i) => (i === idx ? { ...it, qty: Math.min(500, it.qty + delta) } : it))
+        .filter((it) => it.qty > 0)
+    );
+  };
+
+  const hapusKeranjang = (idx: number) => {
+    setCart((prev) => prev.filter((_, i) => i !== idx));
+  };
 
   const ubah = (kue: string, d: number) => {
     setReqSlots((prev) => {
@@ -103,17 +153,25 @@ export function OrderPage() {
     const cleanAlamat = alamat.trim();
     const cleanCatatan = catatan.trim();
 
-    if (isRequest && terisi !== 6) return setErrorMsg(`Dus masih ${terisi} dari 6 toples. Tambah ${6 - terisi} lagi.`);
+    const itemsToSave = activeItems;
+    if (cart.length === 0 && isRequest && terisi !== 6) {
+      return setErrorMsg(`Dus masih ${terisi} dari 6 toples. Tambah ${6 - terisi} lagi.`);
+    }
+    if (hargaInfo.totalQty < 1 || hargaInfo.totalQty > 500) {
+      return setErrorMsg("Total jumlah dus harus antara 1 sampai 500.");
+    }
     if (!cleanNama || cleanNama.length >= 100) return setErrorMsg("Tulis nama pemesan (maksimal 99 huruf).");
     if (cleanHp.length < 8 || cleanHp.length > 16) return setErrorMsg("Nomor HP belum benar. Tulis 8 sampai 16 angka.");
     if (!cleanAlamat || cleanAlamat.length >= 500) return setErrorMsg("Tulis alamat lengkap pengiriman.");
     if (cleanCatatan.length >= 500) return setErrorMsg("Catatan terlalu panjang (maksimal 499 huruf).");
 
+    const hasRequest = itemsToSave.some((it) => it.paket === "request");
     const order: OrderRecord = {
       kode: "KUE-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
-      paket,
-      isi: isRequest ? Object.fromEntries(Object.entries(pilihan).filter(([, v]) => v > 0)) : { ...CFG.biasa },
-      qty,
+      paket: hasRequest ? "request" : "biasa",
+      isi: itemsToSave[0].isi,
+      qty: hargaInfo.totalQty,
+      items: itemsToSave,
       total: hargaInfo.total,
       nama: cleanNama,
       hp: cleanHp,
@@ -129,6 +187,7 @@ export function OrderPage() {
       paket: order.paket,
       isi: order.isi,
       qty: order.qty,
+      items: order.items,
       total: order.total,
       nama: order.nama,
       hp: order.hp,
@@ -153,6 +212,7 @@ export function OrderPage() {
           setAlamat("");
           setCatatan("");
           setQty(1);
+          setCart([]);
           setReqSlots(EMPTY_SLOTS);
         }}
         onCopy={async (text, label) => {
@@ -479,7 +539,7 @@ export function OrderPage() {
               </AnimatePresence>
             </div>
 
-            {/* Quantity */}
+            {/* Quantity & Add to multi-dus cart */}
             <div className="mt-8 flex items-center justify-between gap-4">
               <label htmlFor="qty" className="text-xl font-semibold" style={{ fontFamily: "var(--font-serif)" }}>
                 Jumlah dus
@@ -513,6 +573,75 @@ export function OrderPage() {
                 </button>
               </div>
             </div>
+
+            <div className="mt-4">
+              <button type="button" onClick={tambahKeKeranjang} className="btn-quiet w-full border-pandan/40 text-pandan">
+                <ShoppingBag className="h-4 w-4" />
+                Tambah dus ini ke daftar pesanan (untuk campur beberapa variasi)
+              </button>
+            </div>
+
+            {/* Multi-dus cart summary */}
+            <AnimatePresence>
+              {cart.length > 0 && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2, ease: EASE }}
+                  className="mt-8 border-t border-b border-[#cfc8b8] py-5"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-xl font-semibold">Daftar dus dalam pesanan</h3>
+                    <span className="text-sm font-semibold text-pandan tabular-nums">
+                      Total {hargaInfo.totalQty} dus
+                    </span>
+                  </div>
+                  <ul className="mt-3 divide-y divide-[#ddd5c4]">
+                    {cart.map((it, idx) => (
+                      <li key={idx} className="flex items-center justify-between gap-3 py-3 text-sm">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-ink">
+                            {idx + 1}. {it.paket === "biasa" ? "Paket Biasa" : "Paket Request"}
+                            <span className="ml-2 text-xs font-normal text-ink-soft tabular-nums">
+                              ({rp(it.paket === "biasa" ? CFG.harga : CFG.hargaRequest)}/dus)
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-xs text-ink-soft">{isiTeks(it.isi)}</div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => ubahQtyKeranjang(idx, -1)}
+                            aria-label="Kurangi dus di keranjang"
+                            className="grid h-8 w-8 place-items-center rounded-lg border border-[#cfc8b8] hover:bg-bone-dim"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="w-7 text-center font-semibold tabular-nums">{it.qty}</span>
+                          <button
+                            type="button"
+                            onClick={() => ubahQtyKeranjang(idx, 1)}
+                            aria-label="Tambah dus di keranjang"
+                            className="grid h-8 w-8 place-items-center rounded-lg bg-pandan text-bone"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => hapusKeranjang(idx)}
+                            aria-label="Hapus dus dari keranjang"
+                            className="ml-1 grid h-8 w-8 place-items-center rounded-lg text-merah hover:bg-merah-soft"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* Buyer */}
             <div className="mt-12 space-y-5">
@@ -562,9 +691,7 @@ export function OrderPage() {
               {hargaInfo.dapatDiskon ? (
                 <div className="mb-2 space-y-1 text-sm">
                   <div className="flex justify-between text-ink-soft">
-                    <span>
-                      Subtotal ({qty} × {rp(hargaInfo.satuan)})
-                    </span>
+                    <span>Subtotal ({hargaInfo.totalQty} dus)</span>
                     <span className="line-through tabular-nums">{rp(hargaInfo.subtotal)}</span>
                   </div>
                   <div className="flex justify-between font-semibold text-pandan">
@@ -576,13 +703,18 @@ export function OrderPage() {
                 </div>
               ) : (
                 <p className="mb-2 text-xs text-ink-soft">
-                  Beli di atas 10 dus otomatis hemat {rp(CFG.diskonPerDus)} per dus.
+                  Beli di atas 10 dus (boleh campur biasa &amp; request) otomatis hemat {rp(CFG.diskonPerDus)} per dus.
                 </p>
               )}
 
               <div className="flex items-baseline justify-between gap-4">
                 <span className="text-ink-soft">
-                  {isRequest ? "Paket Request" : "Paket Biasa"} × <span className="tabular-nums">{qty}</span>
+                  {cart.length > 1
+                    ? `${cart.length} jenis dus · `
+                    : activeItems[0].paket === "request"
+                      ? "Paket Request · "
+                      : "Paket Biasa · "}
+                  <span className="tabular-nums">{hargaInfo.totalQty} dus</span>
                 </span>
                 <span className="font-serif text-3xl font-semibold tabular-nums">
                   {rp(hargaInfo.total)}
@@ -631,7 +763,8 @@ export function OrderPage() {
                 <div className="flex items-center justify-between gap-4">
                   <div className="min-w-0">
                     <div className="text-xs text-ink-soft tabular-nums">
-                      {jumlahToples}/6 toples · {qty} dus{hargaInfo.dapatDiskon ? ` · diskon -${rp(hargaInfo.diskon)}` : ""}
+                      {cart.length > 0 ? `${cart.length} jenis · ` : `${jumlahToples}/6 toples · `}
+                      {hargaInfo.totalQty} dus{hargaInfo.dapatDiskon ? ` · diskon -${rp(hargaInfo.diskon)}` : ""}
                     </div>
                     <div className="font-serif text-lg font-semibold tabular-nums">
                       {rp(hargaInfo.total)}
@@ -741,7 +874,12 @@ function Selesai({
               ["Nama", order.nama],
               ["WhatsApp", order.hp],
               ["Alamat", order.alamat],
-              ["Paket", `${isRequest ? "Request" : "Biasa"} × ${order.qty} dus`],
+              [
+                "Pesanan",
+                getOrderItems(order)
+                  .map((it) => `${it.paket === "biasa" ? "Biasa" : "Request"} ×${it.qty} (${isiTeks(it.isi)})`)
+                  .join(" • ")
+              ],
               ["Catatan", order.catatan || "-"]
             ].map(([k, v]) => (
               <div key={k} className="flex gap-4 border-b border-bone/10 pb-2">

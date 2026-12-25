@@ -1,13 +1,29 @@
-import { CFG, type OrderRecord, type PaketType } from "../config";
+import { CFG, type DusItem, type OrderRecord, type PaketType } from "../config";
+
+export function getOrderItems(
+  o: Pick<OrderRecord, "paket" | "isi" | "qty" | "items">
+): DusItem[] {
+  if (Array.isArray(o.items) && o.items.length > 0) {
+    return o.items;
+  }
+  return [{ paket: o.paket, isi: o.isi || {}, qty: o.qty }];
+}
 
 export function hitungHarga(paket: PaketType, qty: number) {
-  const satuan = paket === "biasa" ? CFG.harga : CFG.hargaRequest;
-  const subtotal = satuan * qty;
-  const dapatDiskon = qty >= CFG.diskonMinQty;
-  const diskon = dapatDiskon ? CFG.diskonPerDus * qty : 0;
+  return hitungHargaItems([{ paket, isi: {}, qty }]);
+}
+
+export function hitungHargaItems(items: DusItem[]) {
+  const totalQty = items.reduce((sum, it) => sum + Number(it.qty || 0), 0);
+  const subtotal = items.reduce((sum, it) => {
+    const satuan = it.paket === "biasa" ? CFG.harga : CFG.hargaRequest;
+    return sum + satuan * Number(it.qty || 0);
+  }, 0);
+  const dapatDiskon = totalQty >= CFG.diskonMinQty;
+  const diskon = dapatDiskon ? CFG.diskonPerDus * totalQty : 0;
   const total = subtotal - diskon;
-  const persen = dapatDiskon ? Math.round((CFG.diskonPerDus / satuan) * 1000) / 10 : 0;
-  return { satuan, subtotal, dapatDiskon, diskon, total, persen };
+  const persen = subtotal > 0 && dapatDiskon ? Math.round((diskon / subtotal) * 1000) / 10 : 0;
+  return { totalQty, subtotal, dapatDiskon, diskon, total, persen };
 }
 
 export function rp(n: number | null | undefined): string {
@@ -47,18 +63,36 @@ export function formatTanggal(iso?: string): string {
   });
 }
 
-export function ringkas(o: Pick<OrderRecord, "kode" | "nama" | "hp" | "alamat" | "paket" | "isi" | "qty" | "total" | "catatan">): string[] {
-  return [
+export function ringkas(
+  o: Pick<OrderRecord, "kode" | "nama" | "hp" | "alamat" | "paket" | "isi" | "qty" | "items" | "total" | "catatan">
+): string[] {
+  const items = getOrderItems(o);
+  const lines = [
     `Kode: ${o.kode}`,
     `Nama: ${o.nama}`,
     `HP: ${o.hp}`,
-    `Alamat: ${o.alamat}`,
-    `Paket: ${o.paket === "biasa" ? "Paket Biasa" : "Paket Request"}`,
-    `Isi per dus: ${isiTeks(o.isi)}`,
-    `Jumlah: ${o.qty} dus`,
-    `Total: ${rp(o.total)}`,
-    `Catatan: ${o.catatan || "-"}`
+    `Alamat: ${o.alamat}`
   ];
+
+  if (items.length === 1) {
+    const it = items[0];
+    lines.push(
+      `Paket: ${it.paket === "biasa" ? "Paket Biasa" : "Paket Request"}`,
+      `Isi per dus: ${isiTeks(it.isi)}`,
+      `Jumlah: ${it.qty} dus`
+    );
+  } else {
+    const totalDus = items.reduce((a, it) => a + it.qty, 0);
+    lines.push(`Jumlah total: ${totalDus} dus (${items.length} jenis)`);
+    items.forEach((it, idx) => {
+      lines.push(
+        `  ${idx + 1}. ${it.paket === "biasa" ? "Biasa" : "Request"} x${it.qty} dus (${isiTeks(it.isi)})`
+      );
+    });
+  }
+
+  lines.push(`Total: ${rp(o.total)}`, `Catatan: ${o.catatan || "-"}`);
+  return lines;
 }
 
 export async function copyText(text: string): Promise<boolean> {

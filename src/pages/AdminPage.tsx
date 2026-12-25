@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { Eye, LogOut, MessageCircle, RefreshCw, Search } from "lucide-react";
 import { CFG, type OrderRecord, type OrderStatus } from "../config";
 import { supabase, isConfigured } from "../lib/supabase";
-import { formatTanggal, isiTeks, rp, waHp } from "../lib/helpers";
+import { formatTanggal, getOrderItems, isiTeks, rp, waHp } from "../lib/helpers";
 import { PreviewModal } from "../components/PreviewModal";
 import { useToast } from "../components/Toast";
 
@@ -18,9 +18,11 @@ const STATUS_DOT: Record<OrderStatus, string> = {
 function hitungToples(orders: OrderRecord[]): Record<string, number> {
   const out: Record<string, number> = {};
   orders.forEach((o) =>
-    Object.entries(o.isi || {}).forEach(([k, n]) => {
-      out[k] = (out[k] || 0) + Number(n) * Number(o.qty);
-    })
+    getOrderItems(o).forEach((it) =>
+      Object.entries(it.isi || {}).forEach(([k, n]) => {
+        out[k] = (out[k] || 0) + Number(n) * Number(it.qty);
+      })
+    )
   );
   return out;
 }
@@ -44,27 +46,22 @@ function OrderRow({
 }) {
   const { showToast } = useToast();
   const [lunas, setLunas] = useState(order.status !== "Belum bayar");
-  const [total, setTotal] = useState(order.total != null ? String(order.total) : "");
   const [resi, setResi] = useState(order.resi ?? "");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
 
   useEffect(() => {
     setLunas(order.status !== "Belum bayar");
-    setTotal(order.total != null ? String(order.total) : "");
     setResi(order.resi ?? "");
-  }, [order.status, order.total, order.resi]);
+  }, [order.status, order.resi]);
 
   const simpan = async () => {
     setErr("");
     if (!supabase) return;
     const cleanResi = resi.trim();
     if (cleanResi && !lunas) return setErr("Centang Sudah bayar dulu sebelum mengisi resi.");
-    const cleanTotal = total.trim() === "" ? null : Math.trunc(Number(total));
-    if (cleanTotal !== null && (Number.isNaN(cleanTotal) || cleanTotal < 0)) return setErr("Total harus angka.");
 
     const patch = {
-      total: cleanTotal,
       resi: cleanResi || null,
       status: (!lunas ? "Belum bayar" : cleanResi ? "Dikirim" : "Lunas") as OrderStatus
     };
@@ -96,31 +93,28 @@ function OrderRow({
           <span className="font-semibold">{order.nama}</span> · <span className="tabular-nums">{order.hp}</span>
         </p>
         <p className="mt-0.5 text-sm text-ink-soft">{order.alamat}</p>
-        <p className="mt-2 text-sm">
-          <span className="font-semibold">
-            {order.paket === "biasa" ? "Biasa" : "Request"} × {order.qty}
-          </span>{" "}
-          <span className="text-ink-soft">({isiTeks(order.isi)})</span>
-        </p>
+        <div className="mt-2 space-y-1 text-sm">
+          {getOrderItems(order).map((it, idx) => (
+            <p key={idx}>
+              <span className="font-semibold">
+                {it.paket === "biasa" ? "Biasa" : "Request"} × {it.qty}
+              </span>{" "}
+              <span className="text-ink-soft">({isiTeks(it.isi)})</span>
+            </p>
+          ))}
+        </div>
         {order.catatan && <p className="mt-1 text-sm text-ink-soft">Catatan: {order.catatan}</p>}
       </div>
 
       <div>
-        <div className="grid grid-cols-[auto_1fr_1fr] items-end gap-3">
+        <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-[#ddd5c4] pb-2">
+          <span className="text-xs font-semibold text-ink-soft">Total pesanan</span>
+          <span className="font-serif text-xl font-semibold tabular-nums text-ink">{rp(order.total)}</span>
+        </div>
+        <div className="grid grid-cols-[auto_1fr] items-end gap-4">
           <label className="flex h-[46px] cursor-pointer items-center gap-2 text-sm font-semibold">
             <input type="checkbox" checked={lunas} onChange={(e) => setLunas(e.target.checked)} className="h-5 w-5" />
             Sudah bayar
-          </label>
-          <label className="block text-xs font-semibold text-ink-soft">
-            Total (Rp)
-            <input
-              type="number"
-              inputMode="numeric"
-              min={0}
-              value={total}
-              onChange={(e) => setTotal(e.target.value)}
-              className="field mt-1 py-2.5 tabular-nums"
-            />
           </label>
           <label className="block text-xs font-semibold text-ink-soft">
             Resi J&amp;T
@@ -225,12 +219,17 @@ export function AdminPage() {
 
   const stats = useMemo(() => {
     const paid = orders.filter((o) => o.status !== "Belum bayar");
-    const modal = paid.reduce((sum, o) => {
-      if (o.paket === "biasa") return sum + CFG.modal * o.qty;
-      if (o.isi?.Nastar === 6) return sum + CFG.modalFullNastar * o.qty;
-      if (o.isi?.["Putri Salju"] === 6) return sum + CFG.modalFullSalju * o.qty;
-      return sum;
-    }, 0);
+    const modal = paid.reduce(
+      (sum, o) =>
+        sum +
+        getOrderItems(o).reduce((sub, it) => {
+          if (it.paket === "biasa") return sub + CFG.modal * it.qty;
+          if (it.isi?.Nastar === 6) return sub + CFG.modalFullNastar * it.qty;
+          if (it.isi?.["Putri Salju"] === 6) return sub + CFG.modalFullSalju * it.qty;
+          return sub;
+        }, 0),
+      0
+    );
     return {
       belum: orders.filter((o) => o.status === "Belum bayar").length,
       lunas: orders.filter((o) => o.status === "Lunas").length,

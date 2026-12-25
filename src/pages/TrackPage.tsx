@@ -3,8 +3,8 @@ import { useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Copy, ExternalLink } from "lucide-react";
 import { supabase, isConfigured } from "../lib/supabase";
-import { copyText, isiTeks, normHp, rp } from "../lib/helpers";
-import type { OrderStatus, PaketType } from "../config";
+import { copyText, getOrderItems, isiTeks, normHp, rp } from "../lib/helpers";
+import type { DusItem, OrderStatus, PaketType } from "../config";
 import { useToast } from "../components/Toast";
 
 interface TrackResult {
@@ -12,6 +12,7 @@ interface TrackResult {
   paket: PaketType;
   qty: number;
   isi: Record<string, number>;
+  items?: DusItem[] | null;
   status: OrderStatus;
   total: number | null;
   resi: string | null;
@@ -163,8 +164,17 @@ export function TrackPage() {
 
             <dl className="mt-10 text-sm">
               <div className="flex gap-4 border-b border-[#ddd5c4] py-3">
-                <dt className="w-28 shrink-0 text-ink-soft">Isi per dus</dt>
-                <dd>{isiTeks(result.isi)}</dd>
+                <dt className="w-28 shrink-0 text-ink-soft">Isi pesanan</dt>
+                <dd className="space-y-1">
+                  {getOrderItems(result).map((it, idx) => (
+                    <div key={idx}>
+                      <span className="font-semibold">
+                        {it.paket === "biasa" ? "Biasa" : "Request"} × {it.qty} dus
+                      </span>{" "}
+                      <span className="text-ink-soft">({isiTeks(it.isi)})</span>
+                    </div>
+                  ))}
+                </dd>
               </div>
               <div className="flex items-baseline gap-4 border-b border-[#ddd5c4] py-3">
                 <dt className="w-28 shrink-0 text-ink-soft">Total</dt>

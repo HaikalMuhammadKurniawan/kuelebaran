@@ -2,6 +2,12 @@ export type PaketType = "biasa" | "request";
 
 export type OrderStatus = "Belum bayar" | "Lunas" | "Dikirim";
 
+export interface DusItem {
+  paket: PaketType;
+  isi: Record<string, number>;
+  qty: number;
+}
+
 export interface OrderRecord {
   kode: string;
   dibuat?: string;
@@ -12,6 +18,7 @@ export interface OrderRecord {
   paket: PaketType;
   isi: Record<string, number>;
   qty: number;
+  items?: DusItem[] | null;
   total: number | null;
   status: OrderStatus;
   resi: string | null;

@@ -10,10 +10,14 @@ create table if not exists orders (
   paket text not null check (paket in ('biasa', 'request')),
   isi jsonb not null,
   qty int not null check (qty between 1 and 500),
+  items jsonb,
   total int check (total is null or total >= 0),
   status text not null default 'Belum bayar' check (status in ('Belum bayar', 'Lunas', 'Dikirim')),
   resi text
 );
+
+-- Tambah kolom items untuk pesanan multi-dus (aman dijalankan ulang di tabel yang sudah ada)
+alter table orders add column if not exists items jsonb;
 
 create index if not exists idx_orders_hp_dibuat on orders (hp, dibuat desc);
 create index if not exists idx_orders_dibuat on orders (dibuat desc);
@@ -31,7 +35,33 @@ as $$
   end
 $$;
 
--- Harga, status, isi 6 toples, dan batas 5 order/jam per nomor HP dijaga di database
+-- Helper validasi satu komposisi dus = tepat 6 toples
+create or replace function valid_isi(p_isi jsonb)
+returns boolean
+language plpgsql
+immutable
+as $$
+declare
+  v_sum int;
+begin
+  if p_isi is null or jsonb_typeof(p_isi) <> 'object' then
+    return false;
+  end if;
+  if exists (
+    select 1
+    from jsonb_each_text(p_isi)
+    where length(trim(key)) = 0
+       or length(key) > 40
+       or value !~ '^[0-9]+$'
+  ) then
+    return false;
+  end if;
+  select coalesce(sum(value::int), 0) into v_sum from jsonb_each_text(p_isi);
+  return v_sum = 6;
+end
+$$;
+
+-- Harga, diskon >10 dus, status, isi 6 toples, dan batas 5 order/jam per nomor HP dijaga di database
 create or replace function set_order()
 returns trigger
 language plpgsql
@@ -40,33 +70,18 @@ set search_path = public
 as $$
 declare
   v_hp text;
-  v_total_toples int;
+  v_item jsonb;
+  v_item_paket text;
+  v_item_qty int;
+  v_total_qty int := 0;
+  v_subtotal int := 0;
+  v_has_request boolean := false;
 begin
   v_hp := norm_hp(new.hp);
   if length(v_hp) < 8 or length(v_hp) > 16 then
     raise exception 'nomor hp tidak valid';
   end if;
   new.hp := v_hp;
-
-  if jsonb_typeof(new.isi) <> 'object'
-     or exists (
-       select 1
-       from jsonb_each_text(new.isi)
-       where length(trim(key)) = 0
-          or length(key) > 40
-          or value !~ '^[0-9]+$'
-     )
-  then
-    raise exception 'isi toples tidak valid';
-  end if;
-
-  select coalesce(sum(value::int), 0)
-  into v_total_toples
-  from jsonb_each_text(new.isi);
-
-  if v_total_toples <> 6 then
-    raise exception 'isi toples tidak valid';
-  end if;
 
   if (
     select count(*)
@@ -77,14 +92,57 @@ begin
     raise exception 'terlalu banyak order';
   end if;
 
+  if new.items is not null then
+    if jsonb_typeof(new.items) <> 'array'
+       or jsonb_array_length(new.items) < 1
+       or jsonb_array_length(new.items) > 50
+    then
+      raise exception 'daftar dus tidak valid';
+    end if;
+
+    for v_item in select * from jsonb_array_elements(new.items) loop
+      v_item_paket := v_item->>'paket';
+      if v_item_paket not in ('biasa', 'request') then
+        raise exception 'paket tidak valid';
+      end if;
+      if (v_item->>'qty') is null or (v_item->>'qty') !~ '^[0-9]+$' then
+        raise exception 'jumlah dus tidak valid';
+      end if;
+      v_item_qty := (v_item->>'qty')::int;
+      if v_item_qty < 1 or v_item_qty > 500 then
+        raise exception 'jumlah dus tidak valid';
+      end if;
+      if not valid_isi(v_item->'isi') then
+        raise exception 'isi toples tidak valid';
+      end if;
+
+      v_total_qty := v_total_qty + v_item_qty;
+      v_subtotal := v_subtotal + v_item_qty * (case when v_item_paket = 'biasa' then 140000 else 155000 end);
+      if v_item_paket = 'request' then
+        v_has_request := true;
+      end if;
+    end loop;
+
+    if v_total_qty < 1 or v_total_qty > 500 then
+      raise exception 'jumlah dus tidak valid';
+    end if;
+
+    new.qty := v_total_qty;
+    new.paket := case when v_has_request then 'request' else 'biasa' end;
+    new.isi := (new.items->0)->'isi';
+  else
+    if not valid_isi(new.isi) then
+      raise exception 'isi toples tidak valid';
+    end if;
+    v_total_qty := new.qty;
+    v_subtotal := new.qty * (case when new.paket = 'biasa' then 140000 else 155000 end);
+  end if;
+
   new.kode := upper(trim(new.kode));
   new.dibuat := now();
   new.status := 'Belum bayar';
   new.resi := null;
-  new.total := (
-    case when new.paket = 'biasa' then 140000 else 155000 end
-    - case when new.qty > 10 then 5000 else 0 end
-  ) * new.qty;
+  new.total := v_subtotal - (case when v_total_qty > 10 then 5000 * v_total_qty else 0 end);
   return new;
 end
 $$;
@@ -125,12 +183,14 @@ using (auth.jwt()->>'email' = 'haikal405278@gmail.com')
 with check (auth.jwt()->>'email' = 'haikal405278@gmail.com');
 
 -- RPC publik untuk melacak order berdasarkan kode + nomor HP
+drop function if exists lacak(text, text);
 create or replace function lacak(p_kode text, p_hp text)
 returns table (
   kode text,
   paket text,
   qty int,
   isi jsonb,
+  items jsonb,
   status text,
   total int,
   resi text
@@ -139,7 +199,7 @@ language sql
 security definer
 set search_path = public
 as $$
-  select o.kode, o.paket, o.qty, o.isi, o.status, o.total, o.resi
+  select o.kode, o.paket, o.qty, o.isi, o.items, o.status, o.total, o.resi
   from orders o
   where o.kode = upper(trim(p_kode))
     and o.hp = norm_hp(p_hp)
