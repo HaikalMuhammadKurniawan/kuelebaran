@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Order Kue Lebaran</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="kepala">
+    <h1>Order kue Lebaran</h1>
+    <p>1 dus isi 6 toples. <a href="lacak.html">Lacak pesanan</a></p>
+  </header>
+
+  <main>
+    <div id="pesan-error" class="pesan-error" role="alert" hidden></div>
+
+    <form id="f" novalidate>
+      <label class="field" for="paket">Pilih paket</label>
+      <select id="paket">
+        <option value="biasa">Paket biasa</option>
+        <option value="request">Paket request (pilih 6 toples)</option>
+      </select>
+
+      <div class="dus-wrap">
+        <div class="dus-label">Pratinjau 1 dus (6 slot toples)</div>
+        <div class="dus" id="dus" aria-hidden="true"></div>
+      </div>
+
+      <div id="pilih"></div>
+
+      <label class="field" for="qty">
+        Jumlah dus
+        <span class="petunjuk" id="subtotal-info"></span>
+      </label>
+      <input id="qty" type="number" min="1" max="500" value="1" required>
+
+      <label class="field" for="nama">Nama pemesan</label>
+      <input id="nama" autocomplete="name" placeholder="Contoh: Ibu Sari" required>
+
+      <label class="field" for="hp">
+        Nomor HP / WhatsApp
+        <span class="petunjuk">Dipakai untuk konfirmasi dan lacak pesanan.</span>
+      </label>
+      <input id="hp" type="tel" autocomplete="tel" placeholder="Contoh: 081234567890" required>
+
+      <label class="field" for="alamat">Alamat lengkap</label>
+      <textarea id="alamat" autocomplete="street-address" placeholder="Jalan, RT/RW, kelurahan, kecamatan, kota" required></textarea>
+
+      <label class="field" for="catatan">Catatan (opsional)</label>
+      <textarea id="catatan" placeholder="Misal: titip di satpam atau kartu ucapan"></textarea>
+
+      <button type="submit" id="btn-order">Order</button>
+    </form>
+
+    <div id="hasil" hidden></div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="config.js"></script>
+  <script src="order.js"></script>
+</body>
+</html>

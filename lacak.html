@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Lacak Pesanan - Kue Lebaran</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="kepala">
+    <h1>Lacak pesanan</h1>
+    <p>Masukkan kode order dan nomor HP saat memesan. <a href="./">Kembali ke order</a></p>
+  </header>
+
+  <main>
+    <div id="pesan-error" class="pesan-error" role="alert" hidden></div>
+
+    <form id="f" novalidate>
+      <label class="field" for="kode">Kode order</label>
+      <input id="kode" placeholder="Contoh: KUE-A1B2C3D4" autocomplete="off" required>
+
+      <label class="field" for="hp">Nomor HP saat order</label>
+      <input id="hp" type="tel" placeholder="Contoh: 081234567890" autocomplete="tel" required>
+
+      <button type="submit" id="btn-cek">Cek status</button>
+    </form>
+
+    <div id="hasil" aria-live="polite"></div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="config.js"></script>
+  <script src="lacak.js"></script>
+</body>
+</html>
