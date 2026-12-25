@@ -1,8 +1,8 @@
 import { CFG, KUE_META, type OrderRecord } from "../config";
-import { formatTanggal, isiTeks, rp } from "./helpers";
+import { formatTanggal, isiTeks } from "./helpers";
 import { slotsFrom } from "../components/Dus";
 
-type ReceiptOrder = Pick<
+export type ReceiptOrder = Pick<
   OrderRecord,
   "kode" | "nama" | "hp" | "alamat" | "paket" | "isi" | "qty" | "total" | "catatan"
 > & {
@@ -13,7 +13,7 @@ type ReceiptOrder = Pick<
 
 const TILT_DEG = [-7, 5, -3, 8, -5, 3];
 
-// Standard Code-39 patterns (n=narrow, w=wide, alternating bar/space) for real scannable barcodes.
+// Standard Code-39 patterns (n=narrow, w=wide, alternating bar/space).
 const CODE39: Record<string, string> = {
   "0": "nnnwwnwnn", "1": "wnnwnnnnw", "2": "nnwwnnnnw", "3": "wnwwnnnnn",
   "4": "nnnwwnnnw", "5": "wnnwwnnnn", "6": "nnwwwnnnn", "7": "nnnwnnwnw",
@@ -78,25 +78,13 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
   return out.length ? out : [""];
 }
 
-function triggerCanvasDownload(canvas: HTMLCanvasElement, filename: string) {
-  const save = (url: string, revoke: boolean) => {
-    const a = document.createElement("a");
-    a.download = filename;
-    a.href = url;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    if (revoke) setTimeout(() => URL.revokeObjectURL(url), 2000);
-  };
-
-  if (canvas.toBlob) {
-    canvas.toBlob((blob) => {
-      if (blob) save(URL.createObjectURL(blob), true);
-      else save(canvas.toDataURL("image/png"), false);
-    }, "image/png");
-  } else {
-    save(canvas.toDataURL("image/png"), false);
-  }
+export function triggerDataUrlDownload(dataUrl: string, filename: string) {
+  const a = document.createElement("a");
+  a.download = filename;
+  a.href = dataUrl;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }
 
 function drawCode39(
@@ -109,14 +97,12 @@ function drawCode39(
 ) {
   const clean = value.toUpperCase().replace(/[^0-9A-Z.\- ]/g, "");
   const encoded = `*${clean || "KUE"}*`;
-  const unitsPerChar = 12; // 6 narrow (1) + 3 wide (2) + 1 inter-char gap = 13; computed accurately below
   let totalUnits = 0;
   for (const ch of encoded) {
     const pat = CODE39[ch] ?? CODE39["-"];
     for (const c of pat) totalUnits += c === "w" ? 2.5 : 1;
     totalUnits += 1;
   }
-  void unitsPerChar;
 
   const unit = Math.min(3.2, maxW / totalUnits);
   const drawW = totalUnits * unit;
@@ -146,8 +132,8 @@ function drawDashedLine(ctx: CanvasRenderingContext2D, x1: number, x2: number, y
   ctx.restore();
 }
 
-/** Shopee-style thermal shipping/order label (printable B&W). */
-export function downloadReceiptPng(order: ReceiptOrder): void {
+/** Shopee-style thermal shipping/order label (no total price, no bank account; sender name + phone only). */
+export function buildReceiptCanvas(order: ReceiptOrder): HTMLCanvasElement | null {
   const width = 860;
   const outerPad = 24;
   const innerPad = 24;
@@ -162,25 +148,27 @@ export function downloadReceiptPng(order: ReceiptOrder): void {
 
   const mCanvas = document.createElement("canvas");
   const mctx = mCanvas.getContext("2d");
-  if (!mctx) return;
+  if (!mctx) return null;
 
   const colGap = 24;
   const colW = (contentW - colGap) / 2;
-  mctx.font = '400 20px Figtree, "Segoe UI", sans-serif';
+  mctx.font = '400 19px Figtree, "Segoe UI", sans-serif';
   const penerimaAlamat = wrapLines(mctx, order.alamat, colW);
-  const pengirimRek = wrapLines(mctx, CFG.rekening, colW);
+
+  mctx.font = '700 20px Figtree, "Segoe UI", sans-serif';
+  const pengirimNamaLines = wrapLines(mctx, CFG.pengirim, colW - 92);
 
   const isiColW = contentW - 44 - 210 - 64;
   mctx.font = '400 18px Figtree, "Segoe UI", sans-serif';
   const isiLines = wrapLines(mctx, isiTeks(order.isi), isiColW);
   const noteLines = wrapLines(mctx, `Catatan: ${order.catatan || "-"}`, contentW);
 
-  // Compute dynamic section heights
   const headerH = 66;
   const barcodeSectionH = 166;
-  const addrLinesCount = Math.max(2 + penerimaAlamat.length, 2 + pengirimRek.length);
-  const addrSectionH = 26 + addrLinesCount * 28 + 20;
-  const stripSectionH = 114;
+  const leftLines = 2 + penerimaAlamat.length;
+  const rightLines = pengirimNamaLines.length + 1;
+  const addrSectionH = 26 + Math.max(leftLines, rightLines) * 28 + 20;
+  const stripSectionH = 110;
   const tableHeaderH = 38;
   const tableRowH = Math.max(40, isiLines.length * 25 + 18);
   const noteH = noteLines.length * 24 + 28;
@@ -191,9 +179,8 @@ export function downloadReceiptPng(order: ReceiptOrder): void {
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx) return null;
 
-  // White thermal label background + solid outer border
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, width, height);
   ctx.strokeStyle = "#111111";
@@ -202,11 +189,11 @@ export function downloadReceiptPng(order: ReceiptOrder): void {
 
   let y = outerPad;
 
-  // 1. Top header (Shopee-style: brand left, service center, courier/info right)
+  // 1. Top header
   ctx.fillStyle = "#111111";
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
-  ctx.font = '700 28px Fraunces, Georgia, serif';
+  ctx.font = "700 28px Fraunces, Georgia, serif";
   ctx.fillText(CFG.toko, contentX, y + headerH / 2);
 
   ctx.textAlign = "center";
@@ -220,7 +207,7 @@ export function downloadReceiptPng(order: ReceiptOrder): void {
   y += headerH;
   drawDashedLine(ctx, boxX + 2, boxX + boxW - 2, y);
 
-  // 2. No. Resi / No. Pesanan box + Code-39 barcode
+  // 2. No. Resi / No. Pesanan + Code-39 barcode
   const codeBoxY = y + 14;
   const codeBoxH = 44;
   ctx.strokeStyle = "#111111";
@@ -242,7 +229,7 @@ export function downloadReceiptPng(order: ReceiptOrder): void {
   y += barcodeSectionH;
   drawDashedLine(ctx, boxX + 2, boxX + boxW - 2, y);
 
-  // 3. Two-column Penerima & Pengirim
+  // 3. Two-column Penerima & Pengirim (Pengirim: Haikal Muhammad Kurniawan + phone only)
   const col1X = contentX;
   const col2X = contentX + colW + colGap;
   ctx.textAlign = "left";
@@ -270,22 +257,16 @@ export function downloadReceiptPng(order: ReceiptOrder): void {
   ctx.font = '600 18px Figtree, "Segoe UI", sans-serif';
   ctx.fillText("Pengirim:", col2X, cy2);
   ctx.font = '700 20px Figtree, "Segoe UI", sans-serif';
-  ctx.fillText(CFG.toko, col2X + 90, cy2);
-
-  cy2 += 28;
+  pengirimNamaLines.forEach((line, idx) => {
+    ctx.fillText(line, idx === 0 ? col2X + 90 : col2X, cy2);
+    cy2 += 28;
+  });
   ctx.font = '600 19px Figtree, "Segoe UI", sans-serif';
   ctx.fillText(CFG.wa, col2X, cy2);
 
-  cy2 += 28;
-  ctx.font = '400 18px Figtree, "Segoe UI", sans-serif';
-  pengirimRek.forEach((line) => {
-    ctx.fillText(line, col2X, cy2);
-    cy2 += 25;
-  });
-
   y += addrSectionH;
 
-  // 4. Two bordered info boxes (Paket & Status) + Total/Order meta
+  // 4. Two bordered boxes (Dus Biasa / Dus Request & Status) + qty/order meta (no price)
   const stripY = y + 6;
   const stripH = 42;
   const halfW = (contentW - 12) / 2;
@@ -305,7 +286,7 @@ export function downloadReceiptPng(order: ReceiptOrder): void {
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   ctx.font = '600 19px Figtree, "Segoe UI", sans-serif';
-  ctx.fillText(`Jumlah: ${order.qty} dus   |   Total: ${rp(order.total)}`, contentX, metaY);
+  ctx.fillText(`Jumlah: ${order.qty} dus`, contentX, metaY);
 
   ctx.textAlign = "right";
   ctx.font = '600 18px Figtree, "Segoe UI", sans-serif';
@@ -365,22 +346,43 @@ export function downloadReceiptPng(order: ReceiptOrder): void {
 
   y += tableRowH;
 
-  // 6. Catatan / Pesan line at bottom
+  // 6. Catatan
   ctx.textAlign = "left";
   ctx.font = '500 17px Figtree, "Segoe UI", sans-serif';
   noteLines.forEach((line, i) => {
     ctx.fillText(line, contentX, y + 18 + i * 24);
   });
 
-  triggerCanvasDownload(canvas, `${order.kode}-struk.png`);
+  return canvas;
 }
 
-function drawJar(
+export function renderReceiptDataUrl(order: ReceiptOrder): string {
+  const canvas = buildReceiptCanvas(order);
+  return canvas ? canvas.toDataURL("image/png") : "";
+}
+
+export function downloadReceiptPng(order: ReceiptOrder): void {
+  const url = renderReceiptDataUrl(order);
+  if (url) triggerDataUrlDownload(url, `${order.kode}-struk.png`);
+}
+
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function drawJarPhoto(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   radius: number,
   flavor: string | undefined,
+  img: HTMLImageElement | null,
   tiltDeg: number
 ) {
   ctx.save();
@@ -401,70 +403,61 @@ function drawJar(
 
   ctx.rotate((tiltDeg * Math.PI) / 180);
 
+  // Drop shadow
   ctx.save();
   ctx.shadowColor = "rgba(4, 16, 10, 0.65)";
   ctx.shadowBlur = 14;
   ctx.shadowOffsetY = 6;
   ctx.beginPath();
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(242, 238, 228, 0.14)";
+  ctx.fillStyle = "#f2eee4";
   ctx.fill();
   ctx.restore();
 
+  // Clip photo to circle (zoomed 1.27x so jar fills circle cleanly)
+  ctx.save();
   ctx.beginPath();
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
-  ctx.strokeStyle = "rgba(242, 238, 228, 0.34)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  const lidR = radius * 0.84;
-  const wedges = 72;
-  const step = (Math.PI * 2) / wedges;
-  for (let i = 0; i < wedges; i++) {
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.arc(0, 0, lidR, i * step, (i + 1) * step + 0.005);
-    ctx.closePath();
-    ctx.fillStyle = i % 2 === 0 ? "#b5372a" : "#a32e20";
-    ctx.fill();
+  ctx.clip();
+  if (img) {
+    const drawSize = radius * 2 * 1.27;
+    ctx.drawImage(img, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+  } else {
+    const meta = KUE_META[flavor] ?? { fill: "#f0b94a", text: "#13261e" };
+    ctx.fillStyle = meta.fill;
+    ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
   }
+  ctx.restore();
 
+  // Subtle rim
   ctx.beginPath();
-  ctx.arc(0, 0, lidR, 0, Math.PI * 2);
-  ctx.strokeStyle = "#8c281b";
-  ctx.lineWidth = 3;
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(242, 238, 228, 0.45)";
+  ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  const meta = KUE_META[flavor] ?? { fill: "#f0b94a", text: "#13261e" };
-  const labelR = radius * 0.54;
-  ctx.beginPath();
-  ctx.arc(0, 0, labelR, 0, Math.PI * 2);
-  ctx.fillStyle = meta.fill;
+  // Label pill at bottom of jar
+  const fontSize = Math.round(radius * 0.18);
+  ctx.font = `700 ${fontSize}px Figtree, "Segoe UI", sans-serif`;
+  const textW = ctx.measureText(flavor).width;
+  const pillW = Math.min(radius * 1.65, textW + 20);
+  const pillH = fontSize + 10;
+  const pillY = radius * 0.46;
+
+  roundRectPath(ctx, -pillW / 2, pillY, pillW, pillH, pillH / 2);
+  ctx.fillStyle = "rgba(15, 42, 32, 0.88)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(0, 0, 0, 0.1)";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
 
-  ctx.fillStyle = meta.text;
+  ctx.fillStyle = "#f2eee4";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  const fontSize = Math.round(radius * 0.215);
-  ctx.font = `700 ${fontSize}px Figtree, "Segoe UI", sans-serif`;
-
-  const words = flavor.split(" ");
-  if (words.length >= 2) {
-    const lineH = fontSize * 1.12;
-    const startY = -((words.length - 1) * lineH) / 2;
-    words.forEach((w, idx) => ctx.fillText(w, 0, startY + idx * lineH));
-  } else {
-    ctx.fillText(flavor, 0, 0);
-  }
+  ctx.fillText(flavor, 0, pillY + pillH / 2, pillW - 12);
 
   ctx.restore();
 }
 
-/** Visual 6-jar dus layout PNG for admin packing ("Dus Biasa" / "Dus Request"). */
-export function downloadBoxPng(order: ReceiptOrder): void {
+/** Renders visual 6-jar dus layout PNG with real product photos ("Dus Biasa" / "Dus Request"). */
+export async function renderBoxDataUrl(order: ReceiptOrder): Promise<string> {
   const width = 860;
   const padX = 48;
   const dusW = width - padX * 2;
@@ -475,16 +468,21 @@ export function downloadBoxPng(order: ReceiptOrder): void {
   const isRequest = order.paket === "request";
   const slots = slotsFrom(order.isi);
 
+  const uniqueFlavors = Array.from(new Set(slots.filter(Boolean)));
+  const loaded = await Promise.all(
+    uniqueFlavors.map(async (f) => [f, KUE_META[f]?.img ? await loadImage(KUE_META[f].img) : null] as const)
+  );
+  const imgMap = Object.fromEntries(loaded);
+
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx) return "";
 
   ctx.fillStyle = "#f2eee4";
   ctx.fillRect(0, 0, width, height);
 
-  // Title above the box: "Dus Biasa" or "Dus Request"
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#13261e";
@@ -500,7 +498,6 @@ export function downloadBoxPng(order: ReceiptOrder): void {
   ctx.font = "700 28px Fraunces, Georgia, serif";
   ctx.fillText(order.kode, width - padX, 62);
 
-  // Outer pandan box + tray + 6 jars
   const boxY = headerH;
   ctx.save();
   ctx.shadowColor = "rgba(8, 24, 17, 0.35)";
@@ -530,15 +527,28 @@ export function downloadBoxPng(order: ReceiptOrder): void {
   for (let i = 0; i < 6; i++) {
     const col = i % 3;
     const row = Math.floor(i / 3);
-    drawJar(ctx, innerX + cellW * (col + 0.5), innerY + cellH * (row + 0.5), jarR, slots[i], TILT_DEG[i]);
+    const flavor = slots[i];
+    drawJarPhoto(
+      ctx,
+      innerX + cellW * (col + 0.5),
+      innerY + cellH * (row + 0.5),
+      jarR,
+      flavor,
+      flavor ? imgMap[flavor] ?? null : null,
+      TILT_DEG[i]
+    );
   }
 
-  // Footer text summary
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#4b5f55";
   ctx.font = '600 18px Figtree, "Segoe UI", sans-serif';
   ctx.fillText(isiTeks(order.isi), width / 2, boxY + dusH + footerH / 2 + 12);
 
-  triggerCanvasDownload(canvas, `${order.kode}-toples.png`);
+  return canvas.toDataURL("image/png");
+}
+
+export async function downloadBoxPng(order: ReceiptOrder): Promise<void> {
+  const url = await renderBoxDataUrl(order);
+  if (url) triggerDataUrlDownload(url, `${order.kode}-toples.png`);
 }

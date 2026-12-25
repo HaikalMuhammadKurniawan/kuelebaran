@@ -1,15 +1,15 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion, useInView, useScroll } from "framer-motion";
-import { Copy, Download, MessageCircle, Minus, Plus } from "lucide-react";
-import { CFG, type OrderRecord, type PaketType } from "../config";
+import { Copy, Eye, MessageCircle, Minus, Plus, X } from "lucide-react";
+import { CFG, KUE_META, type OrderRecord, type PaketType } from "../config";
 import { supabase, isConfigured } from "../lib/supabase";
 import { copyText, normHp, ringkas, rp, waHp } from "../lib/helpers";
-import { downloadReceiptPng } from "../lib/receipt";
-import { Dus, HeroDus } from "../components/Dus";
+import { Dus, HeroDus, slotsFrom } from "../components/Dus";
+import { PreviewModal } from "../components/PreviewModal";
 import { useToast } from "../components/Toast";
 
-const EMPTY: Record<string, number> = Object.fromEntries(CFG.kue.map((k) => [k, 0]));
+const EMPTY_SLOTS: (string | null)[] = [null, null, null, null, null, null];
 const EASE = [0.23, 1, 0.32, 1] as const;
 
 function mapDbError(msg: string): string {
@@ -28,7 +28,8 @@ export function OrderPage() {
   const formInView = useInView(formRef, { margin: "0px 0px -40% 0px" });
 
   const [paket, setPaket] = useState<PaketType>("biasa");
-  const [pilihan, setPilihan] = useState<Record<string, number>>(EMPTY);
+  const [reqSlots, setReqSlots] = useState<(string | null)[]>(EMPTY_SLOTS);
+  const [zoomKue, setZoomKue] = useState<string | null>(null);
   const [qty, setQty] = useState(1);
   const [nama, setNama] = useState("");
   const [hp, setHp] = useState("");
@@ -38,13 +39,58 @@ export function OrderPage() {
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState<OrderRecord | null>(null);
 
+  useEffect(() => {
+    if (!zoomKue) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setZoomKue(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [zoomKue]);
+
   const isRequest = paket === "request";
+  const pilihan = useMemo(() => {
+    const counts: Record<string, number> = {};
+    reqSlots.forEach((k) => {
+      if (k) counts[k] = (counts[k] || 0) + 1;
+    });
+    return counts;
+  }, [reqSlots]);
   const isi = isRequest ? pilihan : CFG.biasa;
-  const terisi = useMemo(() => Object.values(pilihan).reduce((a, b) => a + b, 0), [pilihan]);
+  const terisi = useMemo(() => reqSlots.filter(Boolean).length, [reqSlots]);
   const jumlahToples = isRequest ? terisi : 6;
 
-  const ubah = (kue: string, d: number) =>
-    setPilihan((p) => ({ ...p, [kue]: Math.max(0, Math.min(6, (p[kue] ?? 0) + d)) }));
+  const ubah = (kue: string, d: number) => {
+    setReqSlots((prev) => {
+      const next = [...prev];
+      if (d > 0) {
+        const emptyIdx = next.indexOf(null);
+        if (emptyIdx !== -1) next[emptyIdx] = kue;
+      } else if (d < 0) {
+        const lastIdx = next.lastIndexOf(kue);
+        if (lastIdx !== -1) next[lastIdx] = null;
+      }
+      return next;
+    });
+  };
+
+  const hapusSlot = (index: number) => {
+    setReqSlots((prev) => {
+      const next = [...prev];
+      next[index] = null;
+      return next;
+    });
+  };
+
+  const tukarSlot = (from: number, to: number) => {
+    setReqSlots((prev) => {
+      const next = [...prev];
+      const temp = next[from];
+      next[from] = next[to];
+      next[to] = temp;
+      return next;
+    });
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -106,7 +152,7 @@ export function OrderPage() {
           setAlamat("");
           setCatatan("");
           setQty(1);
-          setPilihan(EMPTY);
+          setReqSlots(EMPTY_SLOTS);
         }}
         onCopy={async (text, label) => {
           if (await copyText(text)) showToast(`${label} disalin`);
@@ -130,20 +176,156 @@ export function OrderPage() {
               <br />
               <em className="font-medium text-nastar">enam toples.</em>
             </h1>
-            <p className="mt-5 max-w-[34ch] text-lg leading-relaxed text-bone/80">
-              Pre-order kue kering Lebaran. Ambil isi yang sudah kami pilihkan, atau racik enam toplesmu sendiri.
+            <p className="mt-5 max-w-[36ch] text-lg leading-relaxed text-bone/80">
+              Pre-order kue kering Lebaran dengan 11 pilihan varian. Ambil Paket Biasa isi tetap, atau racik enam toplesmu sendiri.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
-              <a href="#pesan" className="btn-primary text-base no-underline">
-                Mulai pesan
+              <a href="#varian" className="btn-primary text-base no-underline">
+                Lihat 11 varian
               </a>
-              <span className="text-sm text-bone/70">
-                <span className="font-semibold text-bone tabular-nums">{rp(CFG.harga)}</span> per dus isi tetap
-              </span>
+              <a href="#pesan" className="text-sm font-semibold text-bone underline hover:text-nastar">
+                Langsung pesan ({rp(CFG.harga)} / dus)
+              </a>
             </div>
+            <p className="mt-6 text-xs text-bone/70">
+              Tutup PO {CFG.tutupPo.toLowerCase()} · Paket Request minimal PO {CFG.minHariRequest} hari
+            </p>
           </motion.div>
 
           <HeroDus isi={CFG.biasa} progress={scrollYProgress} />
+        </div>
+      </section>
+
+      {/* 11-Variant Gallery */}
+      <section id="varian" className="scroll-mt-16 border-b border-[#ddd5c4]">
+        <div className="mx-auto max-w-6xl px-5 py-14 sm:px-8 lg:py-20">
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.45, ease: EASE }}
+            className="flex flex-wrap items-end justify-between gap-4"
+          >
+            <div>
+              <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">VARIAN KUE</h2>
+              <p className="mt-2 max-w-[52ch] text-ink-soft">
+                Semua tersedia untuk Paket Request (minimal PO {CFG.minHariRequest} hari). Ketuk foto untuk melihat detail kue lebih jelas.
+              </p>
+            </div>
+            <a href="#pesan" className="text-sm font-semibold text-pandan underline">
+              Ke form pesanan
+            </a>
+          </motion.div>
+
+          <ul className="mt-8 grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 lg:gap-x-6 lg:gap-y-8">
+            {CFG.kue.map((kue, idx) => {
+              const meta = KUE_META[kue];
+              const inBiasa = Boolean(CFG.biasa[kue]);
+              return (
+                <motion.li
+                  key={kue}
+                  initial={{ opacity: 0, y: 18 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.15 }}
+                  transition={{ duration: 0.4, delay: (idx % 4) * 0.055, ease: EASE }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setZoomKue(kue)}
+                    className="group block w-full cursor-zoom-in text-left transition-transform duration-200 ease-out hover:-translate-y-1 active:scale-[0.98]"
+                    aria-label={`Lihat detail foto ${kue}`}
+                  >
+                    <div className="relative aspect-square overflow-hidden rounded-[12px] bg-bone-dim shadow-[0_8px_20px_-14px_rgb(19_38_30/0.35)]">
+                      <img
+                        src={meta.img}
+                        alt={kue}
+                        loading="lazy"
+                        width={400}
+                        height={400}
+                        className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
+                      />
+                    </div>
+                    <div className="mt-2.5 flex items-baseline justify-between gap-2">
+                      <span className="font-serif text-lg font-semibold leading-snug text-ink">
+                        {kue}
+                      </span>
+                      {inBiasa && (
+                        <span className="shrink-0 text-xs font-semibold text-pandan">
+                          Paket Biasa
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                </motion.li>
+              );
+            })}
+          </ul>
+
+          {/* Lightbox zoom for cookie detail */}
+          <AnimatePresence>
+            {zoomKue && (
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-label={`Detail foto ${zoomKue}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                onClick={() => setZoomKue(null)}
+                className="fixed inset-0 z-50 flex items-center justify-center bg-ink/80 p-4 sm:p-8"
+              >
+                <motion.div
+                  initial={{ scale: 0.94, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0.96, opacity: 0 }}
+                  transition={{ duration: 0.2, ease: EASE }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="relative w-full max-w-lg overflow-hidden rounded-[14px] bg-bone shadow-2xl"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setZoomKue(null)}
+                    aria-label="Tutup pratinjau"
+                    className="absolute top-3 right-3 z-10 grid h-10 w-10 place-items-center rounded-full bg-ink/80 text-bone transition-transform active:scale-95"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                  <img
+                    src={KUE_META[zoomKue].img}
+                    alt={zoomKue}
+                    className="aspect-square w-full object-cover"
+                  />
+                  <div className="flex items-baseline justify-between gap-3 px-5 py-4">
+                    <h3 className="font-serif text-2xl font-semibold text-ink">{zoomKue}</h3>
+                    {CFG.biasa[zoomKue] ? (
+                      <span className="text-xs font-semibold text-pandan">Termasuk Paket Biasa</span>
+                    ) : (
+                      <span className="text-xs font-semibold text-ink-soft">Varian Paket Request</span>
+                    )}
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Important PO & Shipping Rules */}
+          <dl className="mt-12 grid gap-6 border-t border-[#ddd5c4] pt-6 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="font-semibold text-ink">Batas pre-order</dt>
+              <dd className="mt-1 text-ink-soft">PO ditutup {CFG.tutupPo.toLowerCase()}.</dd>
+            </div>
+            <div>
+              <dt className="font-semibold text-ink">Paket Request</dt>
+              <dd className="mt-1 text-ink-soft">Minimal PO {CFG.minHariRequest} hari. Harga dikonfirmasi owner lewat WhatsApp.</dd>
+            </div>
+            <div>
+              <dt className="font-semibold text-merah">Ketentuan pengiriman</dt>
+              <dd className="mt-1 text-ink-soft">
+                Kue yang remuk atau rusak saat pengiriman (termasuk varian rapuh seperti Aster) tidak dapat diretur.
+              </dd>
+            </div>
+          </dl>
         </div>
       </section>
 
@@ -159,12 +341,18 @@ export function OrderPage() {
             <h2 className="text-3xl font-semibold sm:text-4xl">Isi dusmu</h2>
             <p className="mt-2 text-ink-soft">
               {isRequest
-                ? "Tambah rasa dari daftar. Ketuk toples di dus untuk mengeluarkannya."
-                : "Paket Biasa berisi satu toples dari tiap rasa."}
+                ? `Pilih 6 toples dari 11 varian (minimal PO ${CFG.minHariRequest} hari). Tekan & geser toples untuk pindah posisi, ketuk untuk mengeluarkan.`
+                : "Paket Biasa berisi 6 varian tetap: Nastar, Kastengel, Putri Salju, Aster, Sagu Keju, dan Kue Kacang."}
             </p>
 
             <div className="mt-6">
-              <Dus isi={isi} interactive={isRequest} onRemove={(k) => ubah(k, -1)} />
+              <Dus
+                isi={isRequest ? undefined : CFG.biasa}
+                slots={isRequest ? reqSlots : undefined}
+                interactive={isRequest}
+                onRemove={(idx) => hapusSlot(idx)}
+                onSwap={isRequest ? tukarSlot : undefined}
+              />
             </div>
 
             <p className="mt-4 flex items-baseline justify-between text-sm" aria-live="polite">
@@ -186,7 +374,7 @@ export function OrderPage() {
                 {(
                   [
                     { id: "biasa", title: "Biasa", sub: `${rp(CFG.harga)} / dus` },
-                    { id: "request", title: "Request", sub: "Harga dari owner" }
+                    { id: "request", title: "Request", sub: `Min. PO ${CFG.minHariRequest} hari` }
                   ] as const
                 ).map((t) => {
                   const active = paket === t.id;
@@ -220,56 +408,72 @@ export function OrderPage() {
 
             {/* Flavour list, styled like a bakery price list */}
             <div className="mt-8">
-              <div className="mb-1 flex items-baseline justify-between">
-                <h3 className="text-xl font-semibold">Rasa</h3>
+              <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-xl font-semibold">
+                  {isRequest ? "Pilih 6 toples (11 varian)" : "Isi Paket Biasa"}
+                </h3>
                 {isRequest && (
-                  <div className="flex gap-4 text-sm font-semibold">
-                    <button type="button" onClick={() => setPilihan({ ...CFG.biasa })} className="text-pandan underline">
-                      Satu tiap rasa
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
+                    <button type="button" onClick={() => setReqSlots(Array(6).fill("Nastar"))} className="text-pandan underline">
+                      Full Nastar
                     </button>
-                    <button type="button" onClick={() => setPilihan(EMPTY)} className="text-ink-soft underline">
+                    <button type="button" onClick={() => setReqSlots(Array(6).fill("Putri Salju"))} className="text-pandan underline">
+                      Full Salju
+                    </button>
+                    <button type="button" onClick={() => setReqSlots(slotsFrom(CFG.biasa))} className="text-pandan underline">
+                      Isi biasa
+                    </button>
+                    <button type="button" onClick={() => setReqSlots(EMPTY_SLOTS)} className="text-ink-soft underline">
                       Kosongkan
                     </button>
                   </div>
                 )}
               </div>
 
-              <ul>
-                {CFG.kue.map((kue) => {
-                  const n = isi[kue] ?? 0;
-                  return (
-                    <li key={kue} className="flex min-h-14 items-center gap-3 border-b border-[#ddd5c4] py-2">
-                      <span className="font-medium">{kue}</span>
-                      <span className="leader" aria-hidden="true" />
-                      {isRequest ? (
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => ubah(kue, -1)}
-                            disabled={n === 0}
-                            aria-label={`Kurangi ${kue}`}
-                            className="grid h-10 w-10 place-items-center rounded-lg text-ink transition-[background-color,transform] duration-150 hover:bg-bone-dim active:scale-95 disabled:opacity-30"
-                          >
-                            <Minus className="h-4 w-4" />
-                          </button>
-                          <span className="w-6 text-center font-semibold tabular-nums">{n}</span>
-                          <button
-                            type="button"
-                            onClick={() => ubah(kue, 1)}
-                            disabled={terisi >= 6}
-                            aria-label={`Tambah ${kue}`}
-                            className="grid h-10 w-10 place-items-center rounded-lg bg-pandan text-bone transition-[opacity,transform] duration-150 active:scale-95 disabled:opacity-30"
-                          >
-                            <Plus className="h-4 w-4" />
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="font-semibold tabular-nums">{n} toples</span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+              <AnimatePresence mode="wait">
+                <motion.ul
+                  key={paket}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.2, ease: EASE }}
+                >
+                  {(isRequest ? CFG.kue : Object.keys(CFG.biasa)).map((kue) => {
+                    const n = isi[kue] ?? 0;
+                    return (
+                      <li key={kue} className="flex min-h-14 items-center gap-3 border-b border-[#ddd5c4] py-2">
+                        <span className="font-medium">{kue}</span>
+                        <span className="leader" aria-hidden="true" />
+                        {isRequest ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => ubah(kue, -1)}
+                              disabled={n === 0}
+                              aria-label={`Kurangi ${kue}`}
+                              className="grid h-10 w-10 place-items-center rounded-lg text-ink transition-[background-color,transform] duration-150 hover:bg-bone-dim active:scale-95 disabled:opacity-30"
+                            >
+                              <Minus className="h-4 w-4" />
+                            </button>
+                            <span className="w-6 text-center font-semibold tabular-nums">{n}</span>
+                            <button
+                              type="button"
+                              onClick={() => ubah(kue, 1)}
+                              disabled={terisi >= 6}
+                              aria-label={`Tambah ${kue}`}
+                              className="grid h-10 w-10 place-items-center rounded-lg bg-pandan text-bone transition-[opacity,transform] duration-150 active:scale-95 disabled:opacity-30"
+                            >
+                              <Plus className="h-4 w-4" />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="font-semibold tabular-nums">{n} toples</span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </motion.ul>
+              </AnimatePresence>
             </div>
 
             {/* Quantity */}
@@ -381,8 +585,11 @@ export function OrderPage() {
               </button>
               <p className="mt-3 text-center text-xs text-ink-soft">
                 {isRequest
-                  ? "Setelah terkirim, tanyakan harga lewat WhatsApp sebelum transfer."
+                  ? `Paket Request minimal PO ${CFG.minHariRequest} hari. Tanyakan harga lewat WhatsApp sebelum transfer.`
                   : "Setelah terkirim, kamu dapat nomor rekening dan tombol konfirmasi WhatsApp."}
+              </p>
+              <p className="mt-2 text-center text-xs text-merah">
+                Kerusakan atau kue remuk dalam pengiriman (termasuk Aster) tidak dapat diretur.
               </p>
             </div>
           </div>
@@ -428,6 +635,7 @@ function Selesai({
   onBaru: () => void;
   onCopy: (text: string, label: string) => void;
 }) {
+  const [showPreview, setShowPreview] = useState(false);
   const isRequest = order.paket === "request";
   const pesanWa =
     (isRequest ? "Halo, mohon konfirmasi harga order saya" : "Halo, saya mau bayar order ini. Bukti transfer saya lampirkan") +
@@ -441,7 +649,7 @@ function Selesai({
           <h1 className="text-5xl leading-[1.02] font-semibold sm:text-6xl">Pesanan tercatat.</h1>
           <p className="mt-4 max-w-[40ch] text-lg text-bone/80">
             {isRequest
-              ? "Kirim pesan WhatsApp untuk menanyakan harga. Transfer setelah harga dikonfirmasi."
+              ? `Paket Request minimal PO ${CFG.minHariRequest} hari. Kirim pesan WhatsApp untuk menanyakan harga, lalu transfer setelah harga dikonfirmasi.`
               : "Transfer sesuai total, lalu kirim bukti lewat WhatsApp. Kode ini dipakai untuk melacak."}
           </p>
 
@@ -485,8 +693,8 @@ function Selesai({
               <MessageCircle className="h-4 w-4" />
               {isRequest ? "Tanya harga di WhatsApp" : "Konfirmasi di WhatsApp"}
             </a>
-            <button type="button" onClick={() => downloadReceiptPng(order)} className="btn-quiet border-bone/30 text-bone hover:bg-pandan-deep">
-              <Download className="h-4 w-4" /> Simpan struk
+            <button type="button" onClick={() => setShowPreview(true)} className="btn-quiet border-bone/30 text-bone hover:bg-pandan-deep">
+              <Eye className="h-4 w-4" /> Preview struk
             </button>
             <Link
               to={`/lacak?kode=${encodeURIComponent(order.kode)}`}
@@ -523,6 +731,7 @@ function Selesai({
           </dl>
         </motion.div>
       </div>
+      <PreviewModal order={showPreview ? order : null} mode="client" onClose={() => setShowPreview(false)} />
     </section>
   );
 }

@@ -1,12 +1,23 @@
 # Product: Pre-Order Kue Lebaran
 
-Sumber: PRD.md. Hanya fakta produk.
+Sumber: PRD.md + pembaruan owner. Hanya fakta produk.
 
 - Apa: pre-order kue kering Lebaran. 1 dus = 6 toples.
-- Paket Biasa: isi tetap (Nastar, Kastengel, Putri Salju, Lidah Kucing, Sagu Keju, Kue Kacang, masing-masing 1), Rp150.000 per dus.
-- Paket Request: pembeli memilih 6 toples, harga dikonfirmasi owner lewat WhatsApp.
+- Total 11 varian kue:
+  1. Kue Coklat Coret
+  2. Kue Tamrin
+  3. Cocochip
+  4. Kue Loreng
+  5. Monsu
+  6. Aster (menggantikan Lidah Kucing)
+  7. Nastar
+  8. Kastengel
+  9. Putri Salju
+  10. Sagu Keju
+  11. Kue Kacang
+- Paket Biasa: isi tetap (Nastar, Kastengel, Putri Salju, Aster, Sagu Keju, Kue Kacang — masing-masing 1 toples), Rp150.000 per dus (modal Rp110.000).
+- Paket Request: pembeli memilih 6 toples dari 11 varian, minimal PO 4 hari, harga dikonfirmasi owner lewat WhatsApp. Modal pabrik khusus: Full Nastar Rp120.000/dus, Full Putri Salju Rp110.000/dus.
+- Batas PO: tutup pertengahan Januari.
+- Kebijakan retur: kerusakan atau kue remuk dalam pengiriman (termasuk varian rapuh seperti Aster) tidak dapat diretur.
 - Pembayaran: transfer BCA, bukti dikirim via WhatsApp. Pengiriman J&T.
-- Pembeli: pesan dari HP, konfirmasi bayar lewat WhatsApp, lacak dengan kode order + nomor HP.
-- Owner: cocokkan bukti bayar, siapkan toples, isi resi.
-- Tidak ada: testimoni, rating, statistik, ongkir, batas tanggal PO. Jangan dikarang.
 - Brand commitment (PRD): hijau pandan, kuning nastar, merah stoples. Judul serif, isi sans. Unsur khas: dus berisi 6 toples.

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
-import { Download, Image as ImageIcon, LogOut, MessageCircle, RefreshCw, Search } from "lucide-react";
+import { Eye, LogOut, MessageCircle, RefreshCw, Search } from "lucide-react";
 import { CFG, type OrderRecord, type OrderStatus } from "../config";
 import { supabase, isConfigured } from "../lib/supabase";
 import { formatTanggal, isiTeks, rp, waHp } from "../lib/helpers";
-import { downloadBoxPng, downloadReceiptPng } from "../lib/receipt";
+import { PreviewModal } from "../components/PreviewModal";
 import { useToast } from "../components/Toast";
 
 type Filter = "Semua" | OrderStatus;
@@ -33,7 +33,15 @@ function pesanWa(o: OrderRecord): string {
   return `Halo ${o.nama}, soal pesanan kue Lebaran ${o.kode} (${o.qty} dus).`;
 }
 
-function OrderRow({ order, onUpdated }: { order: OrderRecord; onUpdated: (kode: string, patch: Partial<OrderRecord>) => void }) {
+function OrderRow({
+  order,
+  onUpdated,
+  onPreview
+}: {
+  order: OrderRecord;
+  onUpdated: (kode: string, patch: Partial<OrderRecord>) => void;
+  onPreview: (order: OrderRecord) => void;
+}) {
   const { showToast } = useToast();
   const [lunas, setLunas] = useState(order.status !== "Belum bayar");
   const [total, setTotal] = useState(order.total != null ? String(order.total) : "");
@@ -134,17 +142,10 @@ function OrderRow({ order, onUpdated }: { order: OrderRecord; onUpdated: (kode: 
           </a>
           <button
             type="button"
-            onClick={() => downloadReceiptPng(order)}
+            onClick={() => onPreview(order)}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-pandan underline"
           >
-            <Download className="h-4 w-4" /> Struk
-          </button>
-          <button
-            type="button"
-            onClick={() => downloadBoxPng(order)}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-pandan underline"
-          >
-            <ImageIcon className="h-4 w-4" /> Gambar toples
+            <Eye className="h-4 w-4" /> Preview
           </button>
         </div>
       </div>
@@ -162,6 +163,7 @@ export function AdminPage() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [previewOrder, setPreviewOrder] = useState<OrderRecord | null>(null);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("Semua");
 
@@ -223,14 +225,19 @@ export function AdminPage() {
 
   const stats = useMemo(() => {
     const paid = orders.filter((o) => o.status !== "Belum bayar");
-    const dusBiasa = paid.filter((o) => o.paket === "biasa").reduce((a, o) => a + o.qty, 0);
+    const modal = paid.reduce((sum, o) => {
+      if (o.paket === "biasa") return sum + CFG.modal * o.qty;
+      if (o.isi?.Nastar === 6) return sum + CFG.modalFullNastar * o.qty;
+      if (o.isi?.["Putri Salju"] === 6) return sum + CFG.modalFullSalju * o.qty;
+      return sum;
+    }, 0);
     return {
       belum: orders.filter((o) => o.status === "Belum bayar").length,
       lunas: orders.filter((o) => o.status === "Lunas").length,
       dikirim: orders.filter((o) => o.status === "Dikirim").length,
       dus: paid.reduce((a, o) => a + o.qty, 0),
       uang: paid.reduce((a, o) => a + (o.total || 0), 0),
-      modal: dusBiasa * CFG.modal,
+      modal,
       siap: hitungToples(orders.filter((o) => o.status === "Lunas")),
       produksi: hitungToples(paid)
     };
@@ -272,7 +279,7 @@ export function AdminPage() {
     ["Belum bayar", `${stats.belum} pesanan`],
     ["Dus terbayar", `${stats.dus} dus`],
     ["Uang masuk", rp(stats.uang)],
-    ["Modal paket biasa", rp(stats.modal)]
+    ["Modal (biasa / full)", rp(stats.modal)]
   ];
 
   return (
@@ -390,10 +397,13 @@ export function AdminPage() {
               key={o.kode}
               order={o}
               onUpdated={(kode, patch) => setOrders((prev) => prev.map((x) => (x.kode === kode ? { ...x, ...patch } : x)))}
+              onPreview={setPreviewOrder}
             />
           ))}
         </ul>
       )}
+
+      <PreviewModal order={previewOrder} mode="admin" onClose={() => setPreviewOrder(null)} />
     </div>
   );
 }

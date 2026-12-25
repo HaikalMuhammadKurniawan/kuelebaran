@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion, useTransform, type MotionValue } from "framer-motion";
 import { CFG, KUE_META } from "../config";
 
@@ -24,45 +26,210 @@ export function Jar({ flavor }: { flavor: string }) {
   const meta = KUE_META[flavor];
   return (
     <span className="jar">
-      <span className="jar-lid" />
-      <span className="jar-label" style={{ background: meta?.fill, color: meta?.text }}>
-        {flavor}
-      </span>
+      {meta?.img ? (
+        <img
+          src={meta.img}
+          alt={flavor}
+          draggable={false}
+          className="h-full w-full scale-[1.27] object-cover select-none pointer-events-none"
+        />
+      ) : null}
+      <span className="jar-tag">{flavor}</span>
     </span>
   );
 }
 
 interface DusProps {
-  isi: Record<string, number>;
+  isi?: Record<string, number>;
+  slots?: (string | null)[];
   interactive?: boolean;
-  onRemove?: (flavor: string) => void;
+  onRemove?: (index: number, flavor: string) => void;
+  onSwap?: (fromIndex: number, toIndex: number) => void;
 }
 
-export function Dus({ isi, interactive = false, onRemove }: DusProps) {
-  const slots = slotsFrom(isi);
+interface DragState {
+  pointerId: number;
+  from: number;
+  flavor: string;
+  startX: number;
+  startY: number;
+  offsetX: number;
+  offsetY: number;
+  x: number;
+  y: number;
+  size: number;
+  moved: boolean;
+  over: number | null;
+}
+
+export function Dus({ isi, slots: customSlots, interactive = false, onRemove, onSwap }: DusProps) {
+  const slots: (string | null)[] = customSlots
+    ? Array.from({ length: 6 }, (_, i) => customSlots[i] ?? null)
+    : Array.from({ length: 6 }, (_, i) => slotsFrom(isi ?? {})[i] ?? null);
   const reduce = useReducedMotion();
+  const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const callbacksRef = useRef({ interactive, onRemove, onSwap });
+  callbacksRef.current = { interactive, onRemove, onSwap };
+
+  const hitSlot = (clientX: number, clientY: number): number | null => {
+    for (let i = 0; i < 6; i++) {
+      const el = slotRefs.current[i];
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
+        return i;
+      }
+    }
+    return null;
+  };
+
+  // Global window listeners guarantee drag always cleans up on fast drags or outside release.
+  const isDraggingActive = drag !== null;
+  useEffect(() => {
+    if (!isDraggingActive) return;
+
+    const finishDrag = (commit: boolean, clientX?: number, clientY?: number) => {
+      const cur = dragRef.current;
+      dragRef.current = null;
+      setDrag(null);
+      if (!cur || !commit) return;
+
+      const { interactive: canRem, onRemove: rem, onSwap: swap } = callbacksRef.current;
+      if (cur.moved) {
+        const target =
+          clientX !== undefined && clientY !== undefined ? hitSlot(clientX, clientY) : cur.over;
+        if (target !== null && target !== cur.from) {
+          swap?.(cur.from, target);
+        }
+      } else if (canRem) {
+        rem?.(cur.from, cur.flavor);
+      }
+    };
+
+    const onMove = (e: PointerEvent) => {
+      const cur = dragRef.current;
+      if (!cur || e.pointerId !== cur.pointerId) return;
+      const dx = e.clientX - cur.startX;
+      const dy = e.clientY - cur.startY;
+      const moved = cur.moved || Math.hypot(dx, dy) > 8;
+      if (!moved) return;
+      const next: DragState = {
+        ...cur,
+        x: e.clientX - cur.offsetX,
+        y: e.clientY - cur.offsetY,
+        moved: true,
+        over: hitSlot(e.clientX, e.clientY)
+      };
+      dragRef.current = next;
+      setDrag(next);
+    };
+
+    const onUp = (e: PointerEvent) => {
+      const cur = dragRef.current;
+      if (!cur || e.pointerId !== cur.pointerId) return;
+      finishDrag(true, e.clientX, e.clientY);
+    };
+
+    const onCancel = (e: PointerEvent) => {
+      const cur = dragRef.current;
+      if (!cur || e.pointerId !== cur.pointerId) return;
+      finishDrag(false);
+    };
+
+    const onBlur = () => finishDrag(false);
+
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("blur", onBlur);
+
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [isDraggingActive]);
+
+  const canDrag = Boolean(onSwap);
 
   return (
     <div className="dus">
       <div className="dus-tray">
-        {Array.from({ length: 6 }, (_, i) => {
-          const flavor = slots[i];
+        {slots.map((flavor, i) => {
+          const isDraggingThis = drag?.from === i && drag.moved;
+          const isDropTarget = drag?.moved && drag.over === i && drag.from !== i;
+
           return (
-            <div key={i} className="slot">
+            <div
+              key={i}
+              ref={(el) => {
+                slotRefs.current[i] = el;
+              }}
+              className={`slot transition-shadow duration-150 ${
+                isDropTarget ? "ring-2 ring-nastar ring-offset-2 ring-offset-[#133528]" : ""
+              }`}
+            >
               <span className="slot-empty">kosong</span>
               <AnimatePresence>
                 {flavor && (
                   <motion.button
                     key={`${flavor}-${i}`}
                     type="button"
-                    disabled={!interactive}
-                    onClick={() => onRemove?.(flavor)}
-                    aria-label={interactive ? `Keluarkan 1 ${flavor}` : flavor}
-                    className={`absolute inset-0 rounded-full ${interactive ? "cursor-pointer" : "cursor-default"}`}
+                    disabled={!interactive && !canDrag}
+                    onPointerDown={(e) => {
+                      if ((!interactive && !canDrag) || e.button > 0) return;
+                      if (dragRef.current) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const next: DragState = {
+                        pointerId: e.pointerId,
+                        from: i,
+                        flavor,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        offsetX: e.clientX - rect.left,
+                        offsetY: e.clientY - rect.top,
+                        x: rect.left,
+                        y: rect.top,
+                        size: rect.width,
+                        moved: false,
+                        over: i
+                      };
+                      dragRef.current = next;
+                      setDrag(next);
+                    }}
+                    onKeyDown={(e) => {
+                      if ((e.key === "Enter" || e.key === " ") && interactive) {
+                        e.preventDefault();
+                        onRemove?.(i, flavor);
+                      }
+                    }}
+                    aria-label={
+                      interactive
+                        ? `${flavor} di slot ${i + 1}. Geser untuk pindah posisi atau ketuk untuk mengeluarkan`
+                        : flavor
+                    }
+                    className={`absolute inset-0 rounded-full select-none ${
+                      canDrag ? "touch-none" : ""
+                    } ${
+                      isDraggingThis
+                        ? "cursor-grabbing"
+                        : canDrag
+                          ? "cursor-grab"
+                          : interactive
+                            ? "cursor-pointer"
+                            : "cursor-default"
+                    }`}
                     initial={reduce ? { opacity: 0 } : { opacity: 0, y: -26, scale: 1.16, rotate: TILT[i] - 10 }}
-                    animate={{ opacity: 1, y: 0, scale: 1, rotate: TILT[i] }}
+                    animate={{
+                      opacity: isDraggingThis ? 0.3 : 1,
+                      y: 0,
+                      scale: isDraggingThis ? 0.96 : 1,
+                      rotate: TILT[i]
+                    }}
                     exit={reduce ? { opacity: 0 } : { opacity: 0, y: -18, scale: 1.08, transition: { duration: 0.18 } }}
-                    whileTap={interactive && !reduce ? { scale: 0.94 } : undefined}
                     transition={{ type: "spring", stiffness: 420, damping: 24 }}
                   >
                     <Jar flavor={flavor} />
@@ -73,6 +240,27 @@ export function Dus({ isi, interactive = false, onRemove }: DusProps) {
           );
         })}
       </div>
+
+      {/* Floating jar rendered into document.body so viewport coordinates are always exact */}
+      {drag?.moved &&
+        createPortal(
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed z-50"
+            style={{
+              left: drag.x,
+              top: drag.y,
+              width: drag.size,
+              height: drag.size,
+              containerType: "inline-size",
+              transform: `scale(1.08) rotate(${TILT[drag.from]}deg)`,
+              filter: "drop-shadow(0 14px 18px rgba(4, 16, 10, 0.55))"
+            }}
+          >
+            <Jar flavor={drag.flavor} />
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
