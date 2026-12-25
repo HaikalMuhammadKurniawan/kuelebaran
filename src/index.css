@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+@theme {
+  --color-pandan: #173f30;
+  --color-pandan-dark: #102c22;
+  --color-nastar: #f0b63f;
+  --color-nastar-soft: #fff5dc;
+  --color-merah: #b63b2e;
+  --color-merah-soft: #fdecea;
+  --color-kertas: #f7f5ef;
+  --font-serif: "Playfair Display", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-kertas);
+    color: var(--color-pandan);
+  }
+
+  h1,
+  h2,
+  .font-serif {
+    font-family: var(--font-serif);
+  }
+}
