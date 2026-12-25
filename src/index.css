@@ -2,26 +2,249 @@
 
 @theme {
   --color-pandan: #173f30;
-  --color-pandan-dark: #102c22;
-  --color-nastar: #f0b63f;
-  --color-nastar-soft: #fff5dc;
-  --color-merah: #b63b2e;
-  --color-merah-soft: #fdecea;
-  --color-kertas: #f7f5ef;
-  --font-serif: "Playfair Display", Georgia, serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --color-pandan-deep: #0f2a20;
+  --color-pandan-line: #2c5a47;
+  --color-bone: #f2eee4;
+  --color-bone-dim: #e6e0d2;
+  --color-ink: #13261e;
+  --color-ink-soft: #4b5f55;
+  --color-nastar: #e9a92e;
+  --color-merah: #b5372a;
+  --color-merah-soft: #f6e3df;
+  --font-serif: "Fraunces", Georgia, serif;
+  --font-sans: "Figtree", system-ui, sans-serif;
+  --ease-out-soft: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @layer base {
+  html {
+    background: var(--color-bone);
+    color: var(--color-ink);
+    caret-color: var(--color-pandan);
+    accent-color: var(--color-pandan);
+    scrollbar-color: var(--color-pandan-line) var(--color-bone);
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     font-family: var(--font-sans);
-    background-color: var(--color-kertas);
-    color: var(--color-pandan);
+    -webkit-font-smoothing: antialiased;
   }
 
   h1,
   h2,
-  .font-serif {
+  h3 {
     font-family: var(--font-serif);
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background: var(--color-nastar);
+    color: var(--color-ink);
+  }
+
+  a {
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-nastar);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+
+  input,
+  textarea {
+    font: inherit;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+  }
+}
+
+@layer components {
+  /* Field on light ground */
+  .field {
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid #cfc8b8;
+    background: #fbf9f4;
+    padding: 0.75rem 0.9rem;
+    color: var(--color-ink);
+    transition: border-color 150ms var(--ease-out-soft), box-shadow 150ms var(--ease-out-soft);
+  }
+  .field::placeholder {
+    color: #8a958e;
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--color-pandan);
+    box-shadow: 0 0 0 3px rgb(233 169 46 / 0.35);
+  }
+
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 8px;
+    background: var(--color-nastar);
+    color: var(--color-ink);
+    font-weight: 700;
+    padding: 0.8rem 1.25rem;
+    box-shadow: 0 1px 0 rgb(255 255 255 / 0.35) inset, 0 6px 14px -8px rgb(15 42 32 / 0.6);
+    transition: transform 120ms var(--ease-out-soft), filter 150ms var(--ease-out-soft);
+  }
+  .btn-primary:active {
+    transform: translateY(1px) scale(0.99);
+  }
+  .btn-primary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .btn-quiet {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    border-radius: 8px;
+    border: 1px solid #cfc8b8;
+    background: transparent;
+    color: var(--color-ink);
+    font-weight: 600;
+    padding: 0.7rem 1rem;
+    transition: background-color 150ms var(--ease-out-soft), transform 120ms var(--ease-out-soft);
+  }
+  .btn-quiet:active {
+    transform: translateY(1px);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .btn-primary:hover {
+      filter: brightness(1.05);
+    }
+    .btn-quiet:hover {
+      background: var(--color-bone-dim);
+    }
+  }
+
+  /* Price-list leader: "Nastar ........ 2" */
+  .leader {
+    flex: 1;
+    min-width: 1rem;
+    border-bottom: 2px dotted #b9b19f;
+    transform: translateY(-0.3em);
+  }
+
+  /* ===== The box (dus) ===== */
+  .dus {
+    position: relative;
+    border-radius: 14px;
+    background: var(--color-pandan-deep);
+    padding: 14px;
+    box-shadow:
+      0 1px 0 rgb(255 255 255 / 0.06) inset,
+      0 22px 40px -22px rgb(8 24 17 / 0.75),
+      0 4px 10px -4px rgb(8 24 17 / 0.4);
+  }
+  .dus-tray {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    border-radius: 9px;
+    background: #133528;
+    padding: 12px;
+    box-shadow: inset 0 2px 8px rgb(0 0 0 / 0.35);
+  }
+
+  .slot {
+    position: relative;
+    aspect-ratio: 1;
+    border-radius: 9999px;
+    container-type: inline-size;
+  }
+  .slot-empty {
+    position: absolute;
+    inset: 6%;
+    border-radius: 9999px;
+    border: 1.5px dashed rgb(242 238 228 / 0.22);
+    background: rgb(0 0 0 / 0.14);
+    display: grid;
+    place-items: center;
+    color: rgb(242 238 228 / 0.42);
+    font-size: 11cqi;
+    font-weight: 600;
+  }
+
+  /* Top-down glass jar with red lid */
+  .jar {
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    background: rgb(242 238 228 / 0.12);
+    box-shadow:
+      inset 0 0 0 1px rgb(242 238 228 / 0.28),
+      inset 0 2px 0 rgb(255 255 255 / 0.22),
+      0 10px 14px -8px rgb(4 16 10 / 0.85);
+  }
+  .jar-lid {
+    position: absolute;
+    inset: 9%;
+    border-radius: 9999px;
+    background: repeating-conic-gradient(#b5372a 0deg 5deg, #a5301f 5deg 10deg);
+    box-shadow:
+      inset 0 0 0 2px #8c281b,
+      inset 0 3px 0 rgb(255 255 255 / 0.16),
+      0 2px 3px rgb(0 0 0 / 0.3);
+  }
+  .jar-label {
+    position: absolute;
+    inset: 23%;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    padding: 2%;
+    font-weight: 700;
+    font-size: 9.5cqi;
+    line-height: 1.02;
+    letter-spacing: -0.01em;
+    box-shadow: 0 1px 0 rgb(0 0 0 / 0.2), inset 0 0 0 1px rgb(0 0 0 / 0.08);
+  }
+
+  /* Hero box flaps */
+  .flap {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 50%;
+    transform-style: preserve-3d;
+  }
+  .flap-face {
+    position: absolute;
+    inset: 0;
+    backface-visibility: hidden;
+    border-radius: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
   }
 }

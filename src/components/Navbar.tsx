@@ -1,54 +1,42 @@
 import { Link, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Cookie, Search } from "lucide-react";
 import { CFG } from "../config";
 
-const NAV_ITEMS = [
-  { to: "/", label: "Order", icon: Cookie, match: (p: string) => p === "/" || p === "/index.html" },
-  { to: "/lacak", label: "Lacak", icon: Search, match: (p: string) => p.startsWith("/lacak") }
+const NAV = [
+  { to: "/", label: "Pesan", match: (p: string) => p === "/" || p === "/index.html" },
+  { to: "/lacak", label: "Lacak", match: (p: string) => p.startsWith("/lacak") }
 ];
 
 export function Navbar() {
   const { pathname } = useLocation();
 
   return (
-    <header className="sticky top-0 z-40 border-b border-nastar/30 bg-pandan/95 text-white backdrop-blur-md">
-      <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        <Link to="/" className="flex items-center gap-2.5 text-white no-underline">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-nastar text-pandan shadow-sm">
-            <Cookie className="h-5 w-5" />
-          </span>
-          <div>
-            <span className="block font-serif text-lg font-bold leading-tight tracking-tight">
-              {CFG.toko}
-            </span>
-            <span className="block text-[11px] font-medium text-nastar-soft/80">
-              1 Dus Isi 6 Toples
-            </span>
-          </div>
+    <header className="sticky top-0 z-40 bg-pandan text-bone shadow-[0_1px_0_rgb(242_238_228/0.1)]">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
+        <Link to="/" className="font-serif text-xl font-semibold tracking-tight text-bone no-underline">
+          {CFG.toko}
         </Link>
 
-        <nav className="flex items-center gap-1 rounded-full bg-pandan-dark/70 p-1" aria-label="Navigasi utama">
-          {NAV_ITEMS.map((item) => {
+        <nav className="flex items-center gap-6" aria-label="Navigasi utama">
+          {NAV.map((item) => {
             const active = item.match(pathname);
-            const Icon = item.icon;
             return (
               <Link
                 key={item.to}
                 to={item.to}
-                className={`relative flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors ${
-                  active ? "text-pandan" : "text-white/85 hover:text-white"
+                aria-current={active ? "page" : undefined}
+                className={`relative py-2 text-sm font-semibold no-underline transition-colors duration-150 ${
+                  active ? "text-bone" : "text-bone/65 hover:text-bone"
                 }`}
               >
+                {item.label}
                 {active && (
                   <motion.span
-                    layoutId="nav-pill"
-                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-full bg-nastar shadow-sm"
+                    layoutId="nav-underline"
+                    transition={{ type: "spring", stiffness: 500, damping: 38 }}
+                    className="absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full bg-nastar"
                   />
                 )}
-                <Icon className="relative z-10 h-4 w-4" />
-                <span className="relative z-10">{item.label}</span>
               </Link>
             );
           })}

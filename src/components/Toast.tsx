@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { CheckCircle2, AlertCircle } from "lucide-react";
+import { Check, AlertCircle } from "lucide-react";
 
 interface ToastItem {
   id: number;
@@ -8,11 +8,7 @@ interface ToastItem {
   type: "success" | "error";
 }
 
-interface ToastContextValue {
-  showToast: (message: string, type?: "success" | "error") => void;
-}
-
-const ToastContext = createContext<ToastContextValue | null>(null);
+const ToastContext = createContext<((message: string, type?: "success" | "error") => void) | null>(null);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -20,38 +16,34 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const showToast = useCallback((message: string, type: "success" | "error" = "success") => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 2600);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 2400);
   }, []);
 
   return (
-    <ToastContext.Provider value={{ showToast }}>
+    <ToastContext.Provider value={showToast}>
       {children}
       <div
-        className="pointer-events-none fixed inset-x-0 top-16 z-50 flex flex-col items-center gap-2 px-4 sm:inset-x-auto sm:top-auto sm:right-5 sm:bottom-5 sm:items-end"
+        className="pointer-events-none fixed inset-x-0 top-20 z-50 flex flex-col items-center gap-2 px-4"
         aria-live="polite"
       >
         <AnimatePresence>
           {toasts.map((t) => (
             <motion.div
               key={t.id}
-              initial={{ opacity: 0, y: 12, scale: 0.96 }}
+              initial={{ opacity: 0, y: -8, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.96 }}
-              transition={{ duration: 0.2 }}
-              className={`pointer-events-auto flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-semibold shadow-lg ${
-                t.type === "error"
-                  ? "border-merah/30 bg-merah-soft text-merah"
-                  : "border-pandan/20 bg-pandan text-white"
+              exit={{ opacity: 0, y: -6, scale: 0.98 }}
+              transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+              className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold shadow-[0_10px_24px_-12px_rgb(8_24_17/0.6)] ${
+                t.type === "error" ? "bg-merah text-bone" : "bg-ink text-bone"
               }`}
             >
               {t.type === "error" ? (
                 <AlertCircle className="h-4 w-4 shrink-0" />
               ) : (
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-nastar" />
+                <Check className="h-4 w-4 shrink-0 text-nastar" />
               )}
-              <span>{t.message}</span>
+              {t.message}
             </motion.div>
           ))}
         </AnimatePresence>
@@ -60,10 +52,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function useToast(): ToastContextValue {
-  const ctx = useContext(ToastContext);
-  if (!ctx) {
-    throw new Error("useToast must be used within ToastProvider");
-  }
-  return ctx;
+export function useToast() {
+  const showToast = useContext(ToastContext);
+  if (!showToast) throw new Error("useToast must be used within ToastProvider");
+  return { showToast };
 }
